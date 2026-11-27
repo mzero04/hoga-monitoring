@@ -1,0 +1,65 @@
+/* Custom scrollbar for sleek industrial table scrolling */
+::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+::-webkit-scrollbar-track {
+    background: #f1f5f9;
+}
+::-webkit-scrollbar-thumb {
+    background: #cbd5e1;
+    border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+    background: #94a3b8;
+}
+.table-sticky-header th {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+}
+/* Sidebar collapsed state styling (Desktop >= 1024px) */
+@media (min-width: 1024px) {
+    #app-sidebar.sidebar-collapsed {
+        width: 4.5rem; /* ~72px icon rail */
+    }
+    #app-sidebar.sidebar-collapsed .sidebar-text,
+    #app-sidebar.sidebar-collapsed .sidebar-badge,
+    #app-sidebar.sidebar-collapsed .sidebar-footer-info,
+    #app-sidebar.sidebar-collapsed .sidebar-section-label {
+        display: none;
+    }
+    #app-sidebar.sidebar-collapsed .sidebar-brand-wrap {
+        justify-content: center;
+        padding-left: 0;
+        padding-right: 0;
+    }
+    #app-sidebar.sidebar-collapsed .tab-btn {
+        justify-content: center;
+        padding-left: 0;
+        padding-right: 0;
+    }
+    #app-sidebar.sidebar-collapsed .sidebar-footer-btn {
+        justify-content: center;
+        padding-left: 0;
+        padding-right: 0;
+    }
+    #app-sidebar.sidebar-collapsed #sidebar-collapse-chevron {
+        transform: rotate(180deg);
+    }
+}
+/* Custom Tooltip on Collapsed Sidebar Icons */
+.sidebar-tooltip {
+    visibility: hidden;
+    opacity: 0;
+    transition: opacity 0.15s ease, transform 0.15s ease;
+    transform: translateX(-4px);
+}
+@media (min-width: 1024px) {
+    #app-sidebar.sidebar-collapsed .tab-btn:hover .sidebar-tooltip,
+    #app-sidebar.sidebar-collapsed .sidebar-footer-btn:hover .sidebar-tooltip {
+        visibility: visible;
+        opacity: 1;
+        transform: translateX(0);
+    }
+}

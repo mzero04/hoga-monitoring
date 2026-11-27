@@ -1,0 +1,975 @@
+// 3. STATE MANAGEMENT
+const SIDEBAR_STATE_KEY = 'hoga_b_sidebar_collapsed_v1';
+
+let appData = {};
+let currentTab = 'overview';
+let selectedLine = 'ALL';
+let searchQuery = '';
+let sheetSyncEnabled = false;
+
+// 4. INITIALIZATION
+document.addEventListener('DOMContentLoaded', async () => {
+    populateLineDropdown();
+    initSidebarState();
+    Object.keys(SHEET_CONFIG).forEach(k => (appData[k] = []));
+    renderAll();
+    lucide.createIcons();
+    await loadAppData(true);
+    // Ambil perubahan yang masuk dari Google Sheet / pengguna lain tiap 60 detik
+    setInterval(() => {
+        if (document.hidden) return;
+        if (!document.getElementById('row-modal').classList.contains('hidden')) return;
+        loadAppData(true, true);
+    }, 60000);
+});
+
+// Fill the global Line filter with B01 - B32
+function populateLineDropdown() {
+    const sel = document.getElementById('line-filter');
+    for (let i = 1; i <= 32; i++) {
+        const code = 'B' + (i < 10 ? '0' + i : i);
+        const opt = document.createElement('option');
+        opt.value = code;
+        opt.textContent = 'Line ' + code;
+        sel.appendChild(opt);
+    }
+}
+
+// Sidebar Toggle & Responsive State Management
+function initSidebarState() {
+    const sidebar = document.getElementById('app-sidebar');
+    const isCollapsed = localStorage.getItem(SIDEBAR_STATE_KEY) === 'true';
+    if (isCollapsed && window.innerWidth >= 1024) {
+        sidebar.classList.add('sidebar-collapsed');
+    }
+}
+
+function toggleSidebar(forceMobileState) {
+    const sidebar = document.getElementById('app-sidebar');
+    const backdrop = document.getElementById('sidebar-backdrop');
+    const isDesktop = window.innerWidth >= 1024;
+
+    if (isDesktop) {
+        const collapsed = sidebar.classList.toggle('sidebar-collapsed');
+        localStorage.setItem(SIDEBAR_STATE_KEY, collapsed ? 'true' : 'false');
+    } else {
+        const shouldOpen = typeof forceMobileState === 'boolean'
+            ? forceMobileState
+            : sidebar.classList.contains('-translate-x-full');
+
+        if (shouldOpen) {
+            sidebar.classList.remove('-translate-x-full');
+            backdrop.classList.remove('hidden');
+        } else {
+            sidebar.classList.add('-translate-x-full');
+            backdrop.classList.add('hidden');
+        }
+    }
+}
+
+// ---- API helper (Vercel serverless -> Supabase) ----
+async function api(path, options = {}) {
+    const res = await fetch(path, {
+        headers: { 'Content-Type': 'application/json' },
+        ...options
+    });
+    let json = null;
+    try { json = await res.json(); } catch (e) { /* non-JSON response */ }
+    if (!res.ok || !json || json.status !== 'success') {
+        throw new Error((json && json.message) || `Permintaan gagal (HTTP ${res.status})`);
+    }
+    return json;
+}
+
+function touchLastUpdated() {
+    const now = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+    document.getElementById('last-updated-text').textContent = `Terakhir diperbarui: Hari ini, ${now} WIB`;
+}
+
+async function loadAppData(silent, quiet) {
+    const btnIcon = document.getElementById('refresh-icon');
+    if (btnIcon && !quiet) btnIcon.classList.add('animate-spin');
+    try {
+        const json = await api('/api/rows');
+        Object.keys(SHEET_CONFIG).forEach(k => {
+            appData[k] = Array.isArray(json.data[k]) ? json.data[k] : [];
+        });
+        sheetSyncEnabled = !!json.sheetSync;
+        updateConnectionBadge(true);
+        touchLastUpdated();
+        renderAll();
+        if (quiet) return;
+        const total = Object.values(appData).reduce((s, a) => s + a.length, 0);
+        if (total === 0 && silent) {
+            showToast('Database masih kosong. Klik ikon reset untuk memuat data contoh.');
+        } else if (!silent) {
+            showToast('Data berhasil dimuat ulang dari database.');
+        }
+    } catch (e) {
+        console.error('Gagal memuat data:', e);
+        updateConnectionBadge(false);
+        if (!quiet) showToast('Gagal terhubung ke database: ' + e.message);
+    } finally {
+        if (btnIcon && !quiet) btnIcon.classList.remove('animate-spin');
+    }
+}
+
+// Tombol "Sync Google Sheet": minta Apps Script sinkron dua arah, lalu muat ulang tampilan.
+async function syncSheetNow() {
+    if (!sheetSyncEnabled) {
+        await loadAppData(false);
+        showToast('Data dimuat ulang. Sinkron spreadsheet belum dikonfigurasi di server (APPS_SCRIPT_URL / SYNC_SECRET).');
+        return;
+    }
+    const btnIcon = document.getElementById('refresh-icon');
+    if (btnIcon) btnIcon.classList.add('animate-spin');
+    try {
+        const json = await api('/api/sync-now', { method: 'POST' });
+        const sm = json.summary || {};
+        await loadAppData(true, true);
+        if (sm.status === 'busy') {
+            showToast('Sinkronisasi sedang berjalan, coba lagi sebentar lagi.');
+        } else if (sm.warnings && sm.warnings.length) {
+            showToast('Sinkron selesai dengan peringatan: ' + sm.warnings[0]);
+        } else {
+            showToast(`Sinkron Google Sheet selesai (dari sheet: ${(sm.inserted || 0) + (sm.updated || 0)} baris, dari aplikasi: ${sm.appended || 0} baris).`);
+        }
+    } catch (e) {
+        console.error(e);
+        showToast('Sinkron Google Sheet gagal: ' + e.message);
+    } finally {
+        if (btnIcon) btnIcon.classList.remove('animate-spin');
+    }
+}
+
+// Beri tahu bila perubahan tersimpan di database tetapi belum masuk ke Google Sheet
+function notifySheetResult(sheet) {
+    if (sheet && sheet.ok === false) {
+        showToast('Tersimpan di database, tetapi belum masuk ke spreadsheet (' + (sheet.error || 'error') + '). Akan dicoba lagi otomatis.');
+    }
+}
+
+async function resetDemoData() {
+    if (!confirm('Ini akan MENGHAPUS SEMUA data di database dan menggantinya dengan data contoh. Lanjutkan?')) return;
+    try {
+        await api('/api/seed', { method: 'POST', body: JSON.stringify({ data: DEFAULT_DATA }) });
+        await loadAppData(true);
+        showToast('Data contoh berhasil dimuat ke database.');
+        if (sheetSyncEnabled) {
+            // Rapikan Google Sheet agar sama dengan data contoh (best effort)
+            try { await api('/api/sync-now', { method: 'POST' }); } catch (e) { console.warn('Sync setelah reset gagal:', e); }
+        }
+    } catch (e) {
+        showToast('Gagal memuat data contoh: ' + e.message);
+    }
+}
+
+// 5. NAVIGATION & FILTERING
+function switchTab(tabId) {
+    currentTab = tabId;
+
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+        const isTarget = btn.getAttribute('data-tab') === tabId;
+        if (isTarget) {
+            btn.classList.add('bg-blue-600', 'text-white', 'font-semibold', 'shadow-sm', 'shadow-blue-600/20');
+            btn.classList.remove('text-slate-400', 'font-medium', 'hover:text-white', 'hover:bg-slate-800/80');
+        } else {
+            btn.classList.remove('bg-blue-600', 'text-white', 'font-semibold', 'shadow-sm', 'shadow-blue-600/20');
+            btn.classList.add('text-slate-400', 'font-medium', 'hover:text-white', 'hover:bg-slate-800/80');
+        }
+    });
+
+    const headerTitle = document.getElementById('header-page-title');
+    const headerBreadcrumb = document.getElementById('header-breadcrumb');
+    if (tabId === 'overview') {
+        headerTitle.textContent = 'Overview Dashboard';
+        headerBreadcrumb.textContent = 'Executive Summary';
+    } else {
+        headerTitle.textContent = SHEET_CONFIG[tabId].title;
+        headerBreadcrumb.textContent = SHEET_CONFIG[tabId].sheetName;
+    }
+
+    const overviewEl = document.getElementById('view-overview');
+    const sheetEl = document.getElementById('view-sheet');
+    const addBtn = document.getElementById('add-row-btn');
+
+    if (tabId === 'overview') {
+        overviewEl.classList.remove('hidden');
+        sheetEl.classList.add('hidden');
+        addBtn.classList.add('hidden');
+    } else {
+        overviewEl.classList.add('hidden');
+        sheetEl.classList.remove('hidden');
+        addBtn.classList.remove('hidden');
+    }
+
+    if (window.innerWidth < 1024) {
+        toggleSidebar(false);
+    }
+
+    renderAll();
+}
+
+// Quick add from Overview: jump to the sheet, then open the form
+function quickAdd(sheetKey) {
+    switchTab(sheetKey);
+    openRowModal();
+}
+
+function handleFilterChange() {
+    selectedLine = document.getElementById('line-filter').value;
+    searchQuery = document.getElementById('search-input').value.trim().toLowerCase();
+
+    const clearBtn = document.getElementById('clear-search-btn');
+    if (searchQuery.length > 0) {
+        clearBtn.classList.remove('hidden');
+    } else {
+        clearBtn.classList.add('hidden');
+    }
+
+    renderAll();
+}
+
+function clearSearch() {
+    document.getElementById('search-input').value = '';
+    handleFilterChange();
+}
+
+// Helper: Normalize Line string (e.g., "B8" -> "B08", "B12 - Mod 03" -> matches "B12")
+function matchesLineFilter(row, sheetKey) {
+    if (selectedLine === 'ALL') return true;
+    const rawLine = sheetKey === 'attachment_monitoring'
+        ? String(row['Module'] || '')
+        : String(row['Line'] || '');
+
+    const normalizedRowLine = rawLine.toUpperCase().replace(/\bB(\d)\b/g, 'B0$1');
+    return normalizedRowLine.includes(selectedLine);
+}
+
+function matchesSearchFilter(row) {
+    if (!searchQuery) return true;
+    return Object.values(row).some(val =>
+        String(val).toLowerCase().includes(searchQuery)
+    );
+}
+
+function getFilteredRows(sheetKey) {
+    const rows = appData[sheetKey] || [];
+    return rows.filter(row => matchesLineFilter(row, sheetKey) && matchesSearchFilter(row));
+}
+
+// 6. MAIN RENDER ORCHESTRATOR
+function renderAll() {
+    updateTabBadges();
+    if (currentTab === 'overview') {
+        renderOverviewDashboard();
+    } else {
+        renderSheetTable(currentTab);
+    }
+    lucide.createIcons();
+}
+
+function updateTabBadges() {
+    Object.keys(SHEET_CONFIG).forEach(key => {
+        const badge = document.getElementById(`badge-${key}`);
+        if (badge) {
+            badge.textContent = getFilteredRows(key).length;
+        }
+    });
+}
+
+// 7. OVERVIEW DASHBOARD RENDERING
+function renderOverviewDashboard() {
+    const rows3D = getFilteredRows('3d_attachment');
+    const rowsAtt = getFilteredRows('attachment_monitoring');
+    const rowsHangtag = getFilteredRows('balance_hangtag');
+    const rowsBalancing = getFilteredRows('line_balancing');
+    const rowsDefect = getFilteredRows('defect_monitoring');
+
+    const total3DQty = rows3D.reduce((sum, r) => sum + (Number(r['Qty']) || 0), 0);
+    const approvedAtt = rowsAtt.filter(r => String(r['Opini Technisi']).toLowerCase().includes('ok')).length;
+    const totalBalance = rowsHangtag.reduce((sum, r) => sum + (Number(r['Balance']) || 0), 0);
+    const activePOs = rowsHangtag.filter(r => (Number(r['Balance']) || 0) > 0).length;
+    const totalDefects = rowsDefect.reduce((sum, r) => sum + (Number(r['Jumlah Defect']) || 0), 0);
+
+    const kpiContainer = document.getElementById('kpi-cards-container');
+    kpiContainer.innerHTML = `
+        <div onclick="switchTab('3d_attachment')" class="cursor-pointer bg-white rounded-xl border border-slate-200 p-4 shadow-2xs hover:border-purple-400 transition group">
+            <div class="flex items-center justify-between">
+                <span class="text-xs font-semibold text-slate-500">3D Attachment Req</span>
+                <div class="w-8 h-8 rounded-lg bg-purple-50 text-purple-600 flex items-center justify-center group-hover:scale-105 transition">
+                    <i data-lucide="box" class="w-4 h-4"></i>
+                </div>
+            </div>
+            <div class="mt-2 flex items-baseline gap-2">
+                <span class="text-2xl font-extrabold text-slate-900">${total3DQty}</span>
+                <span class="text-xs font-medium text-slate-500">pcs (${rows3D.length} item)</span>
+            </div>
+            <div class="mt-2 flex items-center justify-between">
+                <span class="text-[11px] font-medium text-purple-600 flex items-center gap-1">
+                    <span>Lihat permintaan 3D</span> <i data-lucide="chevron-right" class="w-3 h-3"></i>
+                </span>
+                <button onclick="event.stopPropagation(); quickAdd('3d_attachment')" title="Tambah data" class="w-6 h-6 rounded-md bg-purple-50 hover:bg-purple-100 text-purple-700 flex items-center justify-center transition">
+                    <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                </button>
+            </div>
+        </div>
+
+        <div onclick="switchTab('attachment_monitoring')" class="cursor-pointer bg-white rounded-xl border border-slate-200 p-4 shadow-2xs hover:border-cyan-400 transition group">
+            <div class="flex items-center justify-between">
+                <span class="text-xs font-semibold text-slate-500">Attachment Evaluasi</span>
+                <div class="w-8 h-8 rounded-lg bg-cyan-50 text-cyan-600 flex items-center justify-center group-hover:scale-105 transition">
+                    <i data-lucide="wrench" class="w-4 h-4"></i>
+                </div>
+            </div>
+            <div class="mt-2 flex items-baseline gap-2">
+                <span class="text-2xl font-extrabold text-slate-900">${approvedAtt}<span class="text-base font-semibold text-slate-400">/${rowsAtt.length}</span></span>
+                <span class="text-xs font-semibold text-emerald-600">Approved</span>
+            </div>
+            <div class="mt-2 flex items-center justify-between">
+                <span class="text-[11px] font-medium text-cyan-600 flex items-center gap-1">
+                    <span>Cek Pre-layout vs Actual</span> <i data-lucide="chevron-right" class="w-3 h-3"></i>
+                </span>
+                <button onclick="event.stopPropagation(); quickAdd('attachment_monitoring')" title="Tambah data" class="w-6 h-6 rounded-md bg-cyan-50 hover:bg-cyan-100 text-cyan-700 flex items-center justify-center transition">
+                    <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                </button>
+            </div>
+        </div>
+
+        <div onclick="switchTab('balance_hangtag')" class="cursor-pointer bg-white rounded-xl border border-slate-200 p-4 shadow-2xs hover:border-emerald-400 transition group">
+            <div class="flex items-center justify-between">
+                <span class="text-xs font-semibold text-slate-500">Sisa Balance Hangtag</span>
+                <div class="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center group-hover:scale-105 transition">
+                    <i data-lucide="tag" class="w-4 h-4"></i>
+                </div>
+            </div>
+            <div class="mt-2 flex items-baseline gap-2">
+                <span class="text-2xl font-extrabold text-slate-900">${totalBalance.toLocaleString('id-ID')}</span>
+                <span class="text-xs font-medium text-slate-500">pcs (${activePOs} PO aktif)</span>
+            </div>
+            <div class="mt-2 flex items-center justify-between">
+                <span class="text-[11px] font-medium text-emerald-600 flex items-center gap-1">
+                    <span>Pantau jadwal delivery</span> <i data-lucide="chevron-right" class="w-3 h-3"></i>
+                </span>
+                <button onclick="event.stopPropagation(); quickAdd('balance_hangtag')" title="Tambah data" class="w-6 h-6 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-700 flex items-center justify-center transition">
+                    <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                </button>
+            </div>
+        </div>
+
+        <div onclick="switchTab('line_balancing')" class="cursor-pointer bg-white rounded-xl border border-slate-200 p-4 shadow-2xs hover:border-amber-400 transition group">
+            <div class="flex items-center justify-between">
+                <span class="text-xs font-semibold text-slate-500">Line Balancing Issues</span>
+                <div class="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center group-hover:scale-105 transition">
+                    <i data-lucide="git-merge" class="w-4 h-4"></i>
+                </div>
+            </div>
+            <div class="mt-2 flex items-baseline gap-2">
+                <span class="text-2xl font-extrabold text-slate-900">${rowsBalancing.length}</span>
+                <span class="text-xs font-semibold text-amber-600">Action Plan</span>
+            </div>
+            <div class="mt-2 flex items-center justify-between">
+                <span class="text-[11px] font-medium text-amber-600 flex items-center gap-1">
+                    <span>Lihat bottleneck & solusi</span> <i data-lucide="chevron-right" class="w-3 h-3"></i>
+                </span>
+                <button onclick="event.stopPropagation(); quickAdd('line_balancing')" title="Tambah data" class="w-6 h-6 rounded-md bg-amber-50 hover:bg-amber-100 text-amber-700 flex items-center justify-center transition">
+                    <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                </button>
+            </div>
+        </div>
+
+        <div onclick="switchTab('defect_monitoring')" class="cursor-pointer bg-white rounded-xl border border-slate-200 p-4 shadow-2xs hover:border-rose-400 transition group">
+            <div class="flex items-center justify-between">
+                <span class="text-xs font-semibold text-slate-500">Total Defect Tercatat</span>
+                <div class="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center group-hover:scale-105 transition">
+                    <i data-lucide="alert-triangle" class="w-4 h-4"></i>
+                </div>
+            </div>
+            <div class="mt-2 flex items-baseline gap-2">
+                <span class="text-2xl font-extrabold text-rose-600">${totalDefects}</span>
+                <span class="text-xs font-medium text-slate-500">pcs (${rowsDefect.length} kasus)</span>
+            </div>
+            <div class="mt-2 flex items-center justify-between">
+                <span class="text-[11px] font-medium text-rose-600 flex items-center gap-1">
+                    <span>Analisa operator & proses</span> <i data-lucide="chevron-right" class="w-3 h-3"></i>
+                </span>
+                <button onclick="event.stopPropagation(); quickAdd('defect_monitoring')" title="Tambah data" class="w-6 h-6 rounded-md bg-rose-50 hover:bg-rose-100 text-rose-700 flex items-center justify-center transition">
+                    <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                </button>
+            </div>
+        </div>
+    `;
+
+    // Balance Hangtag Progress Bars
+    const hangtagBarsEl = document.getElementById('overview-hangtag-bars');
+    if (rowsHangtag.length === 0) {
+        hangtagBarsEl.innerHTML = `<p class="text-xs text-slate-400 py-6 text-center">Tidak ada data Balance Hangtag untuk filter ini.</p>`;
+    } else {
+        hangtagBarsEl.innerHTML = rowsHangtag.map(r => {
+            const order = Number(r['Order QTY']) || 1;
+            const output = Number(r['Total Output']) || 0;
+            const balance = Number(r['Balance']) || 0;
+            const pct = Math.min(100, Math.round((output / order) * 100));
+            const isShortage = String(r['Remarks']).toLowerCase().includes('shortage');
+            const barColor = balance === 0 ? 'bg-emerald-500' : (isShortage ? 'bg-rose-500' : 'bg-blue-600');
+            const statusBadge = balance === 0
+                ? '<span class="px-2 py-0.5 text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-md">Completed</span>'
+                : (isShortage
+                    ? '<span class="px-2 py-0.5 text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200 rounded-md">Shortage</span>'
+                    : '<span class="px-2 py-0.5 text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 rounded-md">On Track</span>');
+
+            return `
+                <div class="p-3 rounded-lg bg-slate-50 border border-slate-200/80">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                        <div class="flex items-center gap-2">
+                            <span class="px-2 py-0.5 text-[11px] font-bold bg-slate-800 text-white rounded">${escapeHtml(r['Line'])}</span>
+                            <span class="text-xs font-bold text-slate-800">${escapeHtml(r['Buyer'])}</span>
+                            <span class="text-xs text-slate-500">&bull; ${escapeHtml(r['Style'])} (${escapeHtml(r['PO#'])})</span>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            ${statusBadge}
+                            <span class="text-xs font-bold text-slate-700">${pct}%</span>
+                        </div>
+                    </div>
+                    <div class="w-full bg-slate-200 rounded-full h-2 overflow-hidden">
+                        <div class="${barColor} h-2 rounded-full transition-all duration-500" style="width: ${pct}%"></div>
+                    </div>
+                    <div class="flex items-center justify-between mt-1.5 text-[11px] text-slate-500">
+                        <span>Output: <strong class="text-slate-700">${output.toLocaleString('id-ID')}</strong> / ${order.toLocaleString('id-ID')} pcs</span>
+                        <span>Sisa Balance: <strong class="${balance > 0 ? 'text-amber-700' : 'text-emerald-700'}">${balance.toLocaleString('id-ID')} pcs</strong> (Del: ${escapeHtml(r['Delivery Date'])})</span>
+                    </div>
+                </div>
+            `;
+        }).join('');
+    }
+
+    // Top Defect Bars
+    const defectBarsEl = document.getElementById('overview-defect-bars');
+    if (rowsDefect.length === 0) {
+        defectBarsEl.innerHTML = `<p class="text-xs text-slate-400 py-6 text-center">Tidak ada data Defect untuk filter ini.</p>`;
+    } else {
+        const sortedDefects = [...rowsDefect].sort((a, b) => (Number(b['Jumlah Defect']) || 0) - (Number(a['Jumlah Defect']) || 0));
+        const maxDef = Math.max(...sortedDefects.map(d => Number(d['Jumlah Defect']) || 1), 1);
+
+        defectBarsEl.innerHTML = sortedDefects.map(d => {
+            const qty = Number(d['Jumlah Defect']) || 0;
+            const widthPct = Math.round((qty / maxDef) * 100);
+            return `
+                <div class="space-y-1">
+                    <div class="flex items-center justify-between text-xs">
+                        <div class="flex items-center gap-1.5 truncate pr-2">
+                            <span class="px-1.5 py-0.5 text-[10px] font-bold bg-rose-100 text-rose-800 rounded">${escapeHtml(d['Line'])}</span>
+                            <span class="font-semibold text-slate-800 truncate">${escapeHtml(d['Defect'])}</span>
+                            <span class="text-slate-400 text-[11px] truncate">(${escapeHtml(d['Proses'])})</span>
+                        </div>
+                        <span class="font-extrabold text-rose-600 shrink-0">${qty} pcs</span>
+                    </div>
+                    <div class="w-full bg-slate-100 rounded-full h-2">
+                        <div class="bg-gradient-to-r from-rose-500 to-amber-500 h-2 rounded-full" style="width: ${widthPct}%"></div>
+                    </div>
+                </div>
+            `;
+        }).join('');
+    }
+
+    // Line Balancing List
+    const balancingListEl = document.getElementById('overview-balancing-list');
+    balancingListEl.innerHTML = rowsBalancing.length === 0
+        ? `<p class="text-xs text-slate-400 p-6 text-center">Tidak ada issue Line Balancing.</p>`
+        : rowsBalancing.slice(0, 4).map(r => `
+            <div class="p-4 hover:bg-slate-50 transition">
+                <div class="flex items-center justify-between gap-2 mb-1">
+                    <div class="flex items-center gap-2">
+                        <span class="px-2 py-0.5 text-[11px] font-bold bg-amber-100 text-amber-800 rounded">${escapeHtml(r['Line'])}</span>
+                        <span class="text-xs font-bold text-slate-800">${escapeHtml(r['Process'])}</span>
+                        <span class="text-[11px] text-slate-500">&bull; ${escapeHtml(r['Nama'])}</span>
+                    </div>
+                    <span class="text-[11px] font-bold px-2 py-0.5 bg-slate-100 text-slate-700 rounded">Out: ${escapeHtml(r['Output Module'])}/jam</span>
+                </div>
+                <p class="text-xs text-rose-600 font-medium mt-1">Issue: ${escapeHtml(r['Issue'])}</p>
+                <p class="text-xs text-emerald-700 mt-0.5">Action: ${escapeHtml(r['Corrective Action'])}</p>
+            </div>
+        `).join('');
+
+    // Attachment Evaluations List
+    const attListEl = document.getElementById('overview-attachment-list');
+    attListEl.innerHTML = rowsAtt.length === 0
+        ? `<p class="text-xs text-slate-400 p-6 text-center">Tidak ada data Attachment Monitoring.</p>`
+        : rowsAtt.slice(0, 4).map(r => {
+            const isOk = String(r['Opini Technisi']).toLowerCase().includes('ok');
+            const badgeCls = isOk
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                : 'bg-amber-50 text-amber-700 border-amber-200';
+            return `
+                <div class="p-4 hover:bg-slate-50 transition">
+                    <div class="flex items-center justify-between gap-2 mb-1">
+                        <div class="flex items-center gap-2">
+                            <span class="px-2 py-0.5 text-[11px] font-bold bg-cyan-100 text-cyan-800 rounded">${escapeHtml(r['Module'])}</span>
+                            <span class="text-xs font-bold text-slate-800">${escapeHtml(r['Proses'])}</span>
+                        </div>
+                        <span class="px-2 py-0.5 text-[10px] font-bold border rounded-md ${badgeCls}">${escapeHtml(r['Opini Technisi'])}</span>
+                    </div>
+                    <div class="flex items-center gap-3 text-[11px] text-slate-600 mt-1">
+                        <span>Standar: <strong>${escapeHtml(r['Standar'])}</strong></span>
+                        <span>Pre-layout: <strong class="text-slate-500">${escapeHtml(r['Pre-layout'])}</strong></span>
+                        <span>Actual: <strong class="text-blue-700">${escapeHtml(r['Actual'])}</strong></span>
+                    </div>
+                    <p class="text-[11px] text-slate-500 mt-1 italic">"${escapeHtml(r['REMARKS'])}"</p>
+                </div>
+            `;
+        }).join('');
+}
+
+// 8. SHEET TABLE RENDERING
+function renderSheetTable(sheetKey) {
+    const config = SHEET_CONFIG[sheetKey];
+    const filteredRows = getFilteredRows(sheetKey);
+
+    document.getElementById('sheet-title').textContent = config.title;
+    document.getElementById('sheet-subtitle').textContent = config.subtitle;
+    document.getElementById('sheet-row-count').textContent = `${filteredRows.length} Baris`;
+
+    const iconWrap = document.getElementById('sheet-header-icon');
+    iconWrap.innerHTML = `<i data-lucide="${config.icon}" class="w-5 h-5"></i>`;
+
+    renderSheetQuickStats(sheetKey, filteredRows);
+
+    const thead = document.getElementById('table-head');
+    thead.innerHTML = `
+        <tr>
+            ${config.columns.map(col => `<th class="px-3.5 py-3 whitespace-nowrap border-b border-slate-700 bg-slate-900">${escapeHtml(col)}</th>`).join('')}
+            <th class="px-3.5 py-3 text-right whitespace-nowrap border-b border-slate-700 bg-slate-900">Aksi</th>
+        </tr>
+    `;
+
+    const tbody = document.getElementById('table-body');
+    const emptyState = document.getElementById('table-empty-state');
+
+    if (filteredRows.length === 0) {
+        tbody.innerHTML = '';
+        emptyState.classList.remove('hidden');
+        return;
+    }
+    emptyState.classList.add('hidden');
+
+    tbody.innerHTML = filteredRows.map((row) => {
+        const originalIndex = appData[sheetKey].indexOf(row);
+
+        const cellsHtml = config.columns.map(col => {
+            const val = row[col] !== undefined && row[col] !== null ? row[col] : '-';
+            return `<td class="px-3.5 py-3 align-middle">${formatCellContent(sheetKey, col, val, row)}</td>`;
+        }).join('');
+
+        return `
+            <tr class="hover:bg-blue-50/40 transition">
+                ${cellsHtml}
+                <td class="px-3.5 py-3 text-right whitespace-nowrap align-middle">
+                    <div class="inline-flex items-center gap-1">
+                        <button onclick="openRowModal(${originalIndex})" title="Edit Baris"
+                                class="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition">
+                            <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                        </button>
+                        <button onclick="deleteRow(${originalIndex})" title="Hapus Baris"
+                                class="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition">
+                            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                        </button>
+                    </div>
+                </td>
+            </tr>
+        `;
+    }).join('');
+}
+
+function renderSheetQuickStats(sheetKey, rows) {
+    const container = document.getElementById('sheet-quick-stats');
+    if (sheetKey === '3d_attachment') {
+        const sumQty = rows.reduce((s, r) => s + (Number(r['Qty']) || 0), 0);
+        container.innerHTML = `<span class="px-3 py-1 text-xs font-bold bg-purple-50 text-purple-700 border border-purple-200 rounded-lg">Total Qty Request: ${sumQty} pcs</span>`;
+    } else if (sheetKey === 'attachment_monitoring') {
+        const okCount = rows.filter(r => String(r['Opini Technisi']).toLowerCase().includes('ok')).length;
+        container.innerHTML = `
+            <span class="px-3 py-1 text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-lg">Approved: ${okCount}</span>
+            <span class="px-3 py-1 text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200 rounded-lg">Action Needed: ${rows.length - okCount}</span>
+        `;
+    } else if (sheetKey === 'balance_hangtag') {
+        const sumOrder = rows.reduce((s, r) => s + (Number(r['Order QTY']) || 0), 0);
+        const sumOut = rows.reduce((s, r) => s + (Number(r['Total Output']) || 0), 0);
+        const sumBal = rows.reduce((s, r) => s + (Number(r['Balance']) || 0), 0);
+        container.innerHTML = `
+            <span class="px-3 py-1 text-xs font-semibold bg-slate-100 text-slate-700 rounded-lg">Order: ${sumOrder.toLocaleString('id-ID')}</span>
+            <span class="px-3 py-1 text-xs font-semibold bg-blue-50 text-blue-700 rounded-lg">Output: ${sumOut.toLocaleString('id-ID')}</span>
+            <span class="px-3 py-1 text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200 rounded-lg">Balance: ${sumBal.toLocaleString('id-ID')}</span>
+        `;
+    } else if (sheetKey === 'line_balancing') {
+        const avgOut = rows.length ? Math.round(rows.reduce((s, r) => s + (Number(r['Output Module']) || 0), 0) / rows.length) : 0;
+        container.innerHTML = `<span class="px-3 py-1 text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200 rounded-lg">Rata-rata Output Module: ${avgOut} pcs/jam</span>`;
+    } else if (sheetKey === 'defect_monitoring') {
+        const sumDef = rows.reduce((s, r) => s + (Number(r['Jumlah Defect']) || 0), 0);
+        container.innerHTML = `<span class="px-3 py-1 text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200 rounded-lg">Total Defect: ${sumDef} pcs</span>`;
+    }
+}
+
+function formatCellContent(sheetKey, col, val, row) {
+    const strVal = String(val);
+
+    if (col === 'Line') {
+        return `<span class="inline-flex items-center px-2 py-0.5 text-xs font-bold bg-slate-800 text-white rounded-md">${escapeHtml(strVal)}</span>`;
+    }
+
+    if (col === 'No' || col === 'No.') {
+        return `<span class="font-semibold text-slate-500">${escapeHtml(strVal)}</span>`;
+    }
+
+    if (col === 'Foto') {
+        const imgUrl = strVal.startsWith('http')
+            ? strVal
+            : `https://placehold.co/600x400/1e293b/38bdf8?text=${encodeURIComponent(row['Proses'] || 'Attachment')}`;
+        const caption = `${row['Module'] || ''} - ${row['Proses'] || ''} (${row['Nama OP'] || ''})`;
+        return `
+            <button onclick="openPhotoModal('${escapeAttr(imgUrl)}', '${escapeAttr(caption)}')"
+                    class="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold bg-cyan-50 hover:bg-cyan-100 text-cyan-700 border border-cyan-200 rounded-lg transition whitespace-nowrap">
+                <i data-lucide="image" class="w-3.5 h-3.5"></i>
+                <span>Lihat Foto</span>
+            </button>
+        `;
+    }
+
+    if (col === 'Opini Technisi') {
+        const isOk = strVal.toLowerCase().includes('ok');
+        const cls = isOk
+            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+            : 'bg-amber-50 text-amber-700 border-amber-200';
+        return `<span class="inline-flex items-center px-2.5 py-0.5 text-xs font-bold border rounded-full whitespace-nowrap ${cls}">${escapeHtml(strVal)}</span>`;
+    }
+
+    if (sheetKey === 'balance_hangtag') {
+        if (['Order QTY', 'Prod QTY', 'QTY Per Delivery Date', 'Total Output'].includes(col)) {
+            return `<span class="font-semibold tabular-nums">${(Number(val) || 0).toLocaleString('id-ID')}</span>`;
+        }
+        if (col === 'Balance') {
+            const num = Number(val) || 0;
+            const isShortage = String(row['Remarks'] || '').toLowerCase().includes('shortage');
+            if (num === 0) {
+                return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-full">0 (Completed)</span>`;
+            } else if (isShortage) {
+                return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200 rounded-full">${num.toLocaleString('id-ID')} (Shortage)</span>`;
+            } else {
+                return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200 rounded-full">${num.toLocaleString('id-ID')}</span>`;
+            }
+        }
+    }
+
+    if (col === 'Jumlah Defect') {
+        const num = Number(val) || 0;
+        const badgeCls = num >= 8
+            ? 'bg-rose-100 text-rose-800 border-rose-300'
+            : 'bg-amber-50 text-amber-800 border-amber-200';
+        return `<span class="inline-flex items-center px-2.5 py-0.5 text-xs font-extrabold border rounded-full ${badgeCls}">${num} pcs</span>`;
+    }
+
+    if (sheetKey === '3d_attachment' && col === 'Qty') {
+        return `<span class="font-bold text-purple-700 bg-purple-50 px-2.5 py-0.5 rounded-md">${escapeHtml(strVal)} pcs</span>`;
+    }
+
+    if (col === 'Issue') {
+        return `<span class="text-rose-700 font-medium block min-w-[180px]">${escapeHtml(strVal)}</span>`;
+    }
+    if (col === 'Corrective Action') {
+        return `<span class="text-emerald-800 font-medium block min-w-[180px]">${escapeHtml(strVal)}</span>`;
+    }
+
+    return `<span class="whitespace-nowrap">${escapeHtml(strVal)}</span>`;
+}
+
+// 9. ADD / EDIT / DELETE ROW CRUD
+function openRowModal(editIndex) {
+    if (currentTab === 'overview') return;
+    if (typeof editIndex !== 'number') editIndex = -1;
+
+    const config = SHEET_CONFIG[currentTab];
+    const isEdit = editIndex >= 0;
+    const rows = appData[currentTab] || [];
+
+    document.getElementById('edit-row-index').value = editIndex;
+    document.getElementById('edit-row-index').dataset.id = (editIndex >= 0 && (appData[currentTab] || [])[editIndex]) ? appData[currentTab][editIndex]._id : '';
+    document.getElementById('row-modal-title').textContent = isEdit
+        ? `Edit Data — ${config.sheetName}`
+        : `Tambah Data Baru — ${config.sheetName}`;
+
+    const existingRow = isEdit ? rows[editIndex] : {};
+
+    // Next running number = highest existing No + 1
+    const noKey = config.fields[0].key;
+    const maxNo = rows.reduce((m, r) => Math.max(m, Number(r[noKey]) || 0), 0);
+    const nextNo = Math.max(maxNo, rows.length) + 1;
+
+    const fieldsContainer = document.getElementById('row-form-fields');
+    fieldsContainer.innerHTML = config.fields.map(field => {
+        let defaultVal = isEdit ? (existingRow[field.key] ?? '') : '';
+        if (!isEdit && (field.key === 'No' || field.key === 'No.')) {
+            defaultVal = nextNo;
+        }
+        if (!isEdit && field.type === 'date') {
+            defaultVal = new Date().toISOString().split('T')[0];
+        }
+
+        const reqAttr = field.required ? 'required' : '';
+        const isWide = ['Issue', 'Corrective Action', 'REMARKS', 'Remarks', 'Jenis Attachment', 'Foto', 'Style'].includes(field.key);
+        const wrapCls = isWide ? 'sm:col-span-2' : '';
+        const reqStar = field.required ? '<span class="text-rose-500"> *</span>' : '';
+
+        if (field.type === 'line') {
+            let optionsHtml = '';
+            for (let i = 1; i <= 32; i++) {
+                const code = 'B' + (i < 10 ? '0' + i : i);
+                const sel = (defaultVal === code || (!isEdit && selectedLine === code)) ? 'selected' : '';
+                optionsHtml += `<option value="${code}" ${sel}>${code}</option>`;
+            }
+            return `
+                <div class="${wrapCls}">
+                    <label class="block text-xs font-bold text-slate-700 mb-1">${escapeHtml(field.label)}${reqStar}</label>
+                    <select name="${escapeAttr(field.key)}" ${reqAttr}
+                            class="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
+                        ${optionsHtml}
+                    </select>
+                </div>
+            `;
+        }
+
+        if (field.type === 'select') {
+            const opts = field.options.map(opt =>
+                `<option value="${escapeAttr(opt)}" ${defaultVal === opt ? 'selected' : ''}>${escapeHtml(opt)}</option>`
+            ).join('');
+            return `
+                <div class="${wrapCls}">
+                    <label class="block text-xs font-bold text-slate-700 mb-1">${escapeHtml(field.label)}${reqStar}</label>
+                    <select name="${escapeAttr(field.key)}" ${reqAttr}
+                            class="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
+                        ${opts}
+                    </select>
+                </div>
+            `;
+        }
+
+        const numAttr = field.type === 'number' ? 'min="0" step="any"' : '';
+        return `
+            <div class="${wrapCls}">
+                <label class="block text-xs font-bold text-slate-700 mb-1">${escapeHtml(field.label)}${reqStar}</label>
+                <input type="${field.type}" name="${escapeAttr(field.key)}" value="${escapeAttr(String(defaultVal))}" ${reqAttr} ${numAttr}
+                       class="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
+            </div>
+        `;
+    }).join('');
+
+    bindAutoBalance();
+
+    const modal = document.getElementById('row-modal');
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+    lucide.createIcons();
+
+    // Focus first editable field (skip the "No" field)
+    const firstInput = fieldsContainer.querySelectorAll('input, select')[1];
+    if (firstInput) setTimeout(() => firstInput.focus(), 50);
+}
+
+// Auto-calc Balance = Order QTY - Total Output (Balance Hangtag form only; still editable)
+function bindAutoBalance() {
+    if (currentTab !== 'balance_hangtag') return;
+    const form = document.getElementById('row-form');
+    const orderEl = form.querySelector('[name="Order QTY"]');
+    const outEl = form.querySelector('[name="Total Output"]');
+    const balEl = form.querySelector('[name="Balance"]');
+    if (!orderEl || !outEl || !balEl) return;
+    const recalc = () => {
+        const bal = Math.max(0, (Number(orderEl.value) || 0) - (Number(outEl.value) || 0));
+        balEl.value = bal;
+    };
+    orderEl.addEventListener('input', recalc);
+    outEl.addEventListener('input', recalc);
+}
+
+function closeRowModal() {
+    const modal = document.getElementById('row-modal');
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+}
+
+async function saveRowForm(event) {
+    event.preventDefault();
+    const form = event.target;
+    const formData = new FormData(form);
+    const config = SHEET_CONFIG[currentTab];
+    const sheetKey = currentTab;
+    const editField = document.getElementById('edit-row-index');
+    let editIndex = parseInt(editField.value, 10);
+    if (editIndex >= 0) {
+        // Data bisa bergeser karena sinkronisasi; cari baris lewat _id, bukan posisi
+        editIndex = (appData[sheetKey] || []).findIndex(r => String(r._id) === String(editField.dataset.id));
+        if (editIndex < 0) {
+            closeRowModal();
+            showToast('Baris ini sudah tidak ada (dihapus dari spreadsheet / aplikasi lain). Data dimuat ulang.');
+            loadAppData(true, true);
+            return;
+        }
+    }
+
+    const newRow = {};
+    config.fields.forEach(field => {
+        const rawVal = formData.get(field.key);
+        const val = rawVal === null ? '' : String(rawVal).trim();
+        newRow[field.key] = field.type === 'number' ? (Number(val) || 0) : val;
+    });
+
+    const submitBtn = form.querySelector('button[type="submit"]');
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Menyimpan...';
+
+    try {
+        if (!Array.isArray(appData[sheetKey])) appData[sheetKey] = [];
+        if (editIndex >= 0) {
+            const id = appData[sheetKey][editIndex]._id;
+            const json = await api('/api/rows?id=' + encodeURIComponent(id), {
+                method: 'PUT',
+                body: JSON.stringify({ sheet_key: sheetKey, row: newRow })
+            });
+            appData[sheetKey][editIndex] = json.row;
+            showToast('Baris data berhasil diperbarui.');
+            notifySheetResult(json.sheet);
+        } else {
+            const json = await api('/api/rows', {
+                method: 'POST',
+                body: JSON.stringify({ sheet_key: sheetKey, row: newRow })
+            });
+            appData[sheetKey].push(json.row);
+            showToast('Baris data baru berhasil ditambahkan.');
+            notifySheetResult(json.sheet);
+        }
+        touchLastUpdated();
+        closeRowModal();
+        renderAll();
+    } catch (e) {
+        console.error(e);
+        showToast('Gagal menyimpan: ' + e.message);
+    } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Simpan Data';
+    }
+}
+
+async function deleteRow(index) {
+    if (index < 0 || !appData[currentTab]) return;
+    if (!confirm('Hapus baris data ini?')) return;
+    const id = appData[currentTab][index]._id;
+    try {
+        const json = await api('/api/rows?id=' + encodeURIComponent(id), { method: 'DELETE' });
+        const pos = appData[currentTab].findIndex(r => String(r._id) === String(id));
+        if (pos >= 0) appData[currentTab].splice(pos, 1);
+        touchLastUpdated();
+        renderAll();
+        showToast('Baris data telah dihapus.');
+        notifySheetResult(json.sheet);
+    } catch (e) {
+        console.error(e);
+        showToast('Gagal menghapus: ' + e.message);
+    }
+}
+
+// 10. CSV EXPORT
+function exportCurrentCSV() {
+    const targetKey = currentTab === 'overview' ? 'balance_hangtag' : currentTab;
+    const config = SHEET_CONFIG[targetKey];
+    const rows = getFilteredRows(targetKey);
+
+    if (rows.length === 0) {
+        showToast('Tidak ada data untuk diekspor.');
+        return;
+    }
+
+    const csvLines = [];
+    csvLines.push(config.columns.map(c => `"${String(c).replace(/"/g, '""')}"`).join(','));
+
+    rows.forEach(row => {
+        const line = config.columns.map(col => {
+            const val = row[col] !== undefined && row[col] !== null ? String(row[col]) : '';
+            return `"${val.replace(/"/g, '""')}"`;
+        }).join(',');
+        csvLines.push(line);
+    });
+
+    const blob = new Blob(['\uFEFF' + csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `HOGA_B_${config.sheetName.replace(/\s+/g, '_')}_${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+
+    showToast(`Berhasil mengunduh CSV (${config.sheetName}).`);
+}
+
+// 11. CONNECTION STATUS BADGE
+function updateConnectionBadge(isConnected) {
+    const badge = document.getElementById('connection-status-badge');
+    if (isConnected) {
+        badge.className = 'sidebar-footer-info flex items-center gap-2 px-3 py-2 text-[11px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-400/25 rounded-xl';
+        badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span><span class="truncate">Terhubung ke Supabase</span>`;
+    } else {
+        badge.className = 'sidebar-footer-info flex items-center gap-2 px-3 py-2 text-[11px] font-semibold bg-rose-500/15 text-rose-300 border border-rose-400/25 rounded-xl';
+        badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-rose-400 shrink-0"></span><span class="truncate">Database Tidak Terhubung</span>`;
+    }
+}
+
+// 12. PHOTO PREVIEW MODAL
+function openPhotoModal(imgUrl, caption) {
+    const modal = document.getElementById('photo-modal');
+    const img = document.getElementById('photo-modal-img');
+    img.src = imgUrl;
+    img.onerror = function() {
+        this.onerror = null;
+        this.src = 'https://placehold.co/600x400/0f172a/94a3b8?text=Dokumentasi+Attachment';
+    };
+    document.getElementById('photo-modal-caption').textContent = caption;
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+}
+
+function closePhotoModal() {
+    const modal = document.getElementById('photo-modal');
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+}
+
+// Close modals with Escape
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+        closeRowModal();
+        closePhotoModal();
+    }
+});
+
+// 13. UTILITIES & TOAST
+function showToast(msg) {
+    const toast = document.getElementById('toast');
+    document.getElementById('toast-message').textContent = msg;
+    toast.classList.remove('translate-y-20', 'opacity-0');
+    clearTimeout(window.__toastTimer);
+    window.__toastTimer = setTimeout(() => {
+        toast.classList.add('translate-y-20', 'opacity-0');
+    }, 3200);
+}
+
+function escapeHtml(str) {
+    return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+}
+
+function escapeAttr(str) {
+    return String(str).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+}
