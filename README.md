@@ -18,6 +18,7 @@ dengan **login (admin menambah user)** dan **sinkronisasi dua arah ke Google She
 │   ├── seed.js        # muat data contoh (admin)
 │   ├── sync.js        # dipanggil Apps Script
 │   ├── sync-now.js    # tombol "Sync Google Sheet"
+│   ├── sync-check.js  # diagnosa koneksi sinkronisasi (admin)
 │   └── _auth.js, _status.js, _sheet.js, _supabase.js   # helper (bukan endpoint)
 ├── apps-script/Code.gs
 ├── supabase/
@@ -88,6 +89,16 @@ Setelah itu tambah user lain lewat **Kelola User**. `ADMIN_USERNAME` / `ADMIN_PA
 - Bila baris yang sama diubah di dua tempat sebelum sempat sinkron, versi database (aplikasi) menang.
 - Bila lebih dari 50% baris (minimal 5) hilang dari sheet sekaligus, penghapusan diabaikan dan baris dipulihkan.
 - Sinkron pertama menggabungkan isi sheet dan database. Pastikan salah satunya kosong supaya tidak ada baris ganda.
+
+## Sinkron ke spreadsheet loading terus / tidak ada perubahan
+1. Login sebagai admin, lalu buka `https://<domain-anda>/api/sync-check`. Halaman ini menguji tiap mata rantai (Vercel → Apps Script → Vercel, akses ke Google Sheet) dan menulis penyebabnya dalam bahasa Indonesia.
+2. Penyebab yang paling sering:
+   - **Web App belum "Anyone"** atau `APPS_SCRIPT_URL` bukan URL `/exec`.
+   - **`SYNC_SECRET` berbeda** antara Vercel dan Script Properties.
+   - **Code.gs belum di-deploy sebagai New version** setelah diganti.
+   - **Vercel Deployment Protection aktif**: Apps Script mendapat halaman HTML, bukan JSON. Matikan untuk Production.
+   - **Izin Apps Script** belum diberikan: jalankan fungsi `installTriggers` sekali dari editor dan setujui izinnya.
+   - **Sinkron pertama dengan sheet berisi banyak baris**: Apps Script masih bekerja di latar belakang meski aplikasi sudah menyerah (45 detik). Tunggu 1-2 menit, lalu muat ulang. Di editor Apps Script, menu **Executions** menunjukkan lama dan status tiap proses.
 
 ## Jalankan lokal (opsional)
 ```bash

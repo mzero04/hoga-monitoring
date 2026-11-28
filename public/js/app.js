@@ -128,8 +128,10 @@ async function syncSheetNow() {
     }
     const btnIcon = document.getElementById('refresh-icon');
     if (btnIcon) btnIcon.classList.add('animate-spin');
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 45000);
     try {
-        const json = await api('/api/sync-now', { method: 'POST' });
+        const json = await api('/api/sync-now', { method: 'POST', signal: ctrl.signal });
         const sm = json.summary || {};
         await loadAppData(true, true);
         if (sm.status === 'busy') {
@@ -141,8 +143,13 @@ async function syncSheetNow() {
         }
     } catch (e) {
         console.error(e);
-        showToast('Sinkron Google Sheet gagal: ' + e.message);
+        if (e.name === 'AbortError') {
+            showToast('Sinkron lebih dari 45 detik; kemungkinan masih berjalan di Google Sheet. Tunggu 1-2 menit lalu muat ulang. Admin bisa membuka /api/sync-check untuk diagnosa.');
+        } else {
+            showToast('Sinkron Google Sheet gagal: ' + e.message);
+        }
     } finally {
+        clearTimeout(timer);
         if (btnIcon) btnIcon.classList.remove('animate-spin');
     }
 }

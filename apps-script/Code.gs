@@ -58,6 +58,9 @@ function doPost(e) {
     if (payload.action === 'ping') {
       return json_({ status: 'success' });
     }
+    if (payload.action === 'selfTest') {
+      return json_({ status: 'success', result: selfTest_() });
+    }
     if (payload.action === 'syncNow') {
       return json_({ status: 'success', summary: runSync_(25000) });
     }
@@ -174,11 +177,15 @@ function syncLocked_() {
     throw new Error('Script Properties SYNC_ENDPOINT / SYNC_SECRET belum diisi.');
   }
 
-  const snapshotAt = Date.now();
+  const t0 = Date.now();
+  const snapshotAt = t0;
   const sheets = {};
+  const infos = {}; // {sh, headers} per sheet: dibaca sekali, dipakai lagi saat menerapkan hasil
   Object.keys(SHEETS).forEach(function (key) {
-    sheets[key] = readRows_(getSheet_(key)).rows;
+    infos[key] = getSheetInfo_(key);
+    sheets[key] = readRows_(infos[key].sh, infos[key].headers).rows;
   });
+  const tRead = Date.now();
 
   const res = UrlFetchApp.fetch(endpoint, {
     method: 'post',
@@ -196,15 +203,18 @@ function syncLocked_() {
     throw new Error(json.message || 'HTTP ' + res.getResponseCode());
   }
 
+  const tServer = Date.now();
   Object.keys(json.sheets || {}).forEach(function (key) {
-    applyInstructions_(key, json.sheets[key]);
+    applyInstructions_(key, json.sheets[key], infos[key]);
   });
+  console.log('Sync selesai: baca sheet ' + (tRead - t0) + ' ms, server ' + (tServer - tRead) + ' ms, tulis sheet ' + (Date.now() - tServer) + ' ms');
   return json.summary;
 }
 
-function applyInstructions_(key, ins) {
-  const sh = getSheet_(key);
-  const headers = readHeaders_(sh);
+function applyInstructions_(key, ins, info) {
+  info = info || getSheetInfo_(key);
+  const sh = info.sh;
+  const headers = info.headers;
   const idCol = headers.indexOf('_id') + 1;
   const lastRow = sh.getLastRow();
   // _id saat ini di sheet: dipakai untuk memastikan baris belum bergeser sejak snapshot dibaca
@@ -213,18 +223,30 @@ function applyInstructions_(key, ins) {
     : [];
   const current = function (ref) { return idVals[ref - 1] || ''; };
 
-  (ins.writeback || []).forEach(function (w) {
-    if (current(w.ref) !== String(w.expectId || '')) return; // sheet berubah; sinkron berikutnya yang menangani
-    writeRow_(sh, headers, w.ref, w.row);
-  });
+  // Tulis ulang baris: baris yang berurutan digabung jadi SATU setValues (jauh lebih cepat daripada per baris).
+  // Baris yang sudah bergeser sejak snapshot dilewati; sinkron berikutnya yang menangani.
+  const wb = (ins.writeback || [])
+    .filter(function (w) { return current(w.ref) === String(w.expectId || ''); })
+    .sort(function (a, b) { return a.ref - b.ref; });
+  for (let i = 0; i < wb.length; ) {
+    let j = i;
+    while (j + 1 < wb.length && wb[j + 1].ref === wb[j].ref + 1) j++;
+    const values = wb.slice(i, j + 1).map(function (w) { return rowToArray_(headers, w.row); });
+    sh.getRange(wb[i].ref, 1, values.length, headers.length).setValues(values);
+    i = j + 1;
+  }
 
-  (ins.deleteRefs || [])
-    .slice()
-    .sort(function (a, b) { return b.ref - a.ref; })
-    .forEach(function (d) {
-      if (current(d.ref) !== String(d.expectId || '')) return;
-      removeRow_(sh, headers, d.ref);
-    });
+  // Hapus baris dari bawah ke atas; baris berurutan dihapus sekaligus dengan satu deleteRows.
+  const dels = (ins.deleteRefs || [])
+    .filter(function (d) { return current(d.ref) === String(d.expectId || ''); })
+    .map(function (d) { return d.ref; })
+    .sort(function (a, b) { return b - a; });
+  for (let i = 0; i < dels.length; ) {
+    let j = i;
+    while (j + 1 < dels.length && dels[j + 1] === dels[j] - 1) j++;
+    removeRows_(sh, headers, dels[j], dels[i] - dels[j] + 1);
+    i = j + 1;
+  }
 
   const append = ins.append || [];
   if (append.length) {
@@ -254,6 +276,10 @@ function deleteRow_(payload) {
 /* ===================== Helper sheet ===================== */
 
 function getSheet_(key) {
+  return getSheetInfo_(key).sh;
+}
+
+function getSheetInfo_(key) {
   const cfg = SHEETS[key];
   if (!cfg) throw new Error('sheet_key tidak dikenal: ' + key);
   const ss = ss_();
@@ -290,7 +316,7 @@ function getSheet_(key) {
       sh.hideColumns(headers.length);
     }
   });
-  return sh;
+  return { sh: sh, headers: headers };
 }
 
 function readHeaders_(sh) {
@@ -301,8 +327,8 @@ function readHeaders_(sh) {
   return headers;
 }
 
-function readRows_(sh) {
-  const headers = readHeaders_(sh);
+function readRows_(sh, knownHeaders) {
+  const headers = knownHeaders || readHeaders_(sh);
   const lastRow = sh.getLastRow();
   const rows = [];
   if (lastRow < 2) return { headers: headers, rows: rows };
@@ -334,6 +360,52 @@ function rowToArray_(headers, row) {
 
 function writeRow_(sh, headers, rowNum, row) {
   sh.getRange(rowNum, 1, 1, headers.length).setValues([rowToArray_(headers, row)]);
+}
+
+function removeRows_(sh, headers, startRow, count) {
+  try {
+    sh.deleteRows(startRow, count);
+  } catch (err) {
+    // Sheet tidak boleh kehilangan semua baris non-frozen: kosongkan saja barisnya
+    sh.getRange(startRow, 1, count, headers.length).clearContent();
+  }
+}
+
+// Diagnosa koneksi dari sisi Apps Script (dipanggil lewat /api/sync-check di aplikasi)
+function selfTest_() {
+  const endpoint = PropertiesService.getScriptProperties().getProperty('SYNC_ENDPOINT');
+  const out = { endpoint: endpoint || null };
+  try {
+    out.spreadsheet = ss_().getName();
+  } catch (e) {
+    out.spreadsheetError = String(e && e.message ? e.message : e);
+  }
+  if (!endpoint) {
+    out.fetchError = 'Script Property SYNC_ENDPOINT belum diisi.';
+    return out;
+  }
+  const t = Date.now();
+  try {
+    const res = UrlFetchApp.fetch(endpoint, {
+      method: 'post',
+      contentType: 'application/json',
+      payload: JSON.stringify({ secret: 'selftest', sheets: {} }), // sengaja salah: server sehat membalas 401 JSON
+      muteHttpExceptions: true
+    });
+    out.httpCode = res.getResponseCode();
+    out.ms = Date.now() - t;
+    const txt = res.getContentText();
+    try {
+      out.json = true;
+      out.message = JSON.parse(txt).message;
+    } catch (e) {
+      out.json = false;
+      out.snippet = txt.slice(0, 160);
+    }
+  } catch (e) {
+    out.fetchError = String(e && e.message ? e.message : e);
+  }
+  return out;
 }
 
 function removeRow_(sh, headers, rowNum) {
