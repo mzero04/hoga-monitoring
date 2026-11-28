@@ -77,7 +77,7 @@ const MODULE_OPTIONS = ['Part', 'Lining', 'Hood', 'Front', 'Backsleeve', 'Join',
                     { key: 'No', label: 'No', type: 'number', required: true },
                     { key: 'Line', label: 'Line', type: 'line', required: true },
                     { key: 'Style', label: 'Style', type: 'text', required: true },
-                    { key: 'Module', label: 'Module', type: 'text', required: true },
+                    { key: 'Module', label: 'Module', type: 'select', options: MODULE_OPTIONS, required: true },
                     { key: 'NIK', label: 'NIK', type: 'text', required: true },
                     { key: 'Nama', label: 'Nama Operator', type: 'text', required: true },
                     { key: 'Process', label: 'Process', type: 'text', required: true },
@@ -134,11 +134,11 @@ const MODULE_OPTIONS = ['Part', 'Lining', 'Hood', 'Front', 'Backsleeve', 'Join',
                 { 'No.': 6, 'Line': 'B15', 'Buyer': 'ZARA', 'Style': 'ZR-5520 Cargo Jogger', 'File Number': 'FN-26-0934', 'PO#': 'PO-339104', 'Order QTY': 2400, 'Prod QTY': 2425, 'Delivery Date': '2026-11-29', 'QTY Per Delivery Date': 2400, 'Total Output': 1780, 'Balance': 620, 'Estimasi Finish': '2026-12-01', 'Remarks': 'Shortage - Bottleneck di Bartack & Elastic' }
             ],
             'line_balancing': [
-                { 'No': 1, 'Line': 'B18', 'Style': 'AD-9921 Techfit Jacket', 'Module': 'Module 05 (Front)', 'NIK': '2204198', 'Nama': 'Rina Marlina', 'Process': 'Zipper Attach', 'Output Module': 48, 'Issue': 'Cycle time tinggi (75 detik) karena handling kurva leher', 'Corrective Action': 'Pasang 3D Zipper Guide & bantu pre-pinning oleh helper' },
-                { 'No': 2, 'Line': 'B12', 'Style': 'UQ-465210 AIRism Tee', 'Module': 'Module 02 (Sleeve)', 'NIK': '2108843', 'Nama': 'Tati Rohayati', 'Process': 'Overlock Sleeve', 'Output Module': 72, 'Issue': 'Benang bawah sering putus saat kecepatan tinggi', 'Corrective Action': 'Ganti jarum DBx1 #9 ballpoint & bersihkan looper' },
-                { 'No': 3, 'Line': 'B23', 'Style': 'HM-30291 Relaxed Hoodie', 'Module': 'Module 04 (Hood)', 'NIK': '2301129', 'Nama': 'Nurlaela', 'Process': 'Kansai Double Needle', 'Output Module': 54, 'Issue': 'WIP menumpuk 85 pcs sebelum proses Kansai', 'Corrective Action': 'Relokasi 1 OP multi-skill dari B24 selama 4 jam' },
-                { 'No': 4, 'Line': 'B32', 'Style': 'NK-7410 Dri-FIT Polo', 'Module': 'Module 03 (Placket)', 'NIK': '2009512', 'Nama': 'Sri Wahyuni', 'Process': 'Box Placket Stitch', 'Output Module': 45, 'Issue': 'Operator baru mutasi, belum terbiasa pola sudut placket', 'Corrective Action': 'Pendampingan IE & penggunaan jig akrilik sudut' },
-                { 'No': 5, 'Line': 'B15', 'Style': 'ZR-5520 Cargo Jogger', 'Module': 'Module 06 (Waist)', 'NIK': '2207631', 'Nama': 'Fitri Handayani', 'Process': 'Bartack Pocket Flap', 'Output Module': 60, 'Issue': 'Mesin bartack error sensor pemotong benang', 'Corrective Action': 'Kalibrasi pisau potong oleh mekanik area B' }
+                { 'No': 1, 'Line': 'B18', 'Style': 'AD-9921 Techfit Jacket', 'Module': 'Front', 'NIK': '2204198', 'Nama': 'Rina Marlina', 'Process': 'Zipper Attach', 'Output Module': 48, 'Issue': 'Cycle time tinggi (75 detik) karena handling kurva leher', 'Corrective Action': 'Pasang 3D Zipper Guide & bantu pre-pinning oleh helper' },
+                { 'No': 2, 'Line': 'B12', 'Style': 'UQ-465210 AIRism Tee', 'Module': 'Backsleeve', 'NIK': '2108843', 'Nama': 'Tati Rohayati', 'Process': 'Overlock Sleeve', 'Output Module': 72, 'Issue': 'Benang bawah sering putus saat kecepatan tinggi', 'Corrective Action': 'Ganti jarum DBx1 #9 ballpoint & bersihkan looper' },
+                { 'No': 3, 'Line': 'B23', 'Style': 'HM-30291 Relaxed Hoodie', 'Module': 'Hood', 'NIK': '2301129', 'Nama': 'Nurlaela', 'Process': 'Kansai Double Needle', 'Output Module': 54, 'Issue': 'WIP menumpuk 85 pcs sebelum proses Kansai', 'Corrective Action': 'Relokasi 1 OP multi-skill dari B24 selama 4 jam' },
+                { 'No': 4, 'Line': 'B32', 'Style': 'NK-7410 Dri-FIT Polo', 'Module': 'Part', 'NIK': '2009512', 'Nama': 'Sri Wahyuni', 'Process': 'Box Placket Stitch', 'Output Module': 45, 'Issue': 'Operator baru mutasi, belum terbiasa pola sudut placket', 'Corrective Action': 'Pendampingan IE & penggunaan jig akrilik sudut' },
+                { 'No': 5, 'Line': 'B15', 'Style': 'ZR-5520 Cargo Jogger', 'Module': 'Assembly', 'NIK': '2207631', 'Nama': 'Fitri Handayani', 'Process': 'Bartack Pocket Flap', 'Output Module': 60, 'Issue': 'Mesin bartack error sensor pemotong benang', 'Corrective Action': 'Kalibrasi pisau potong oleh mekanik area B' }
             ],
             'defect_monitoring': [
                 { 'No.': 1, 'Tanggal': '2026-11-27', 'Line': 'B18', 'Buyer': 'ADIDAS', 'Style': 'AD-9921 Techfit Jacket', 'NIK': '2204198', 'Nama Operator': 'Rina Marlina', 'Proses': 'Zipper Attach', 'Defect': 'Puckering / Kerut', 'Jumlah Defect': 9 },
@@ -149,4 +149,3 @@ const MODULE_OPTIONS = ['Part', 'Lining', 'Hood', 'Front', 'Backsleeve', 'Join',
                 { 'No.': 6, 'Tanggal': '2026-11-27', 'Line': 'B08', 'Buyer': 'GAP', 'Style': 'GP-1184 Fleece Crew', 'NIK': '2104410', 'Nama Operator': 'Ai Kartika', 'Proses': 'Hemming Bottom', 'Defect': 'Oil Stain (Noda Oli)', 'Jumlah Defect': 4 }
             ]
         };
-
