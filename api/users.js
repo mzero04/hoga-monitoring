@@ -34,7 +34,7 @@ module.exports = async (req, res) => {
       const name = String(b.name || '').trim().slice(0, 80);
       const role = b.role || 'user';
       if (!USERNAME_RE.test(username)) {
-        return sendError(res, 400, 'Username 3-30 karakter: huruf kecil, angka, titik, strip, atau garis bawah.');
+        return sendError(res, 400, 'Username 3-50 karakter: huruf kecil, angka, titik, strip, garis bawah, atau @.');
       }
       if (!ROLES.includes(role)) return sendError(res, 400, 'Role tidak valid.');
       const msg = validatePassword(b.password);

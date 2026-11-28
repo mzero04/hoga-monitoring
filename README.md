@@ -60,7 +60,7 @@ dengan **login (admin menambah user)** dan **sinkronisasi dua arah ke Google She
 | `SUPABASE_URL` | Project URL Supabase | Ya |
 | `SUPABASE_SERVICE_ROLE_KEY` | key `service_role` | Ya |
 | `AUTH_SECRET` | string acak ≥ 16 karakter (disarankan 32+). Dipakai menandatangani cookie sesi | Ya |
-| `ADMIN_USERNAME` | username admin pertama (huruf kecil/angka/`.`/`_`/`-`, 3–30 karakter) | Ya, untuk login pertama |
+| `ADMIN_USERNAME` | username admin pertama (huruf kecil/angka/`.`/`_`/`-`/`@`, 3–50 karakter; email boleh). Tulis tanpa tanda kutip | Ya, untuk login pertama |
 | `ADMIN_PASSWORD` | password admin pertama (min. 8 karakter) | Ya, untuk login pertama |
 | `APPS_SCRIPT_URL`, `SYNC_SECRET` | untuk sinkron Google Sheet | Opsional |
 

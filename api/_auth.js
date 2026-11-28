@@ -9,7 +9,7 @@ const scrypt = promisify(crypto.scrypt);
 
 const COOKIE = 'hoga_session';
 const TTL_SEC = 7 * 24 * 3600; // sesi berlaku 7 hari
-const USERNAME_RE = /^[a-z0-9._-]{3,30}$/;
+const USERNAME_RE = /^[a-z0-9._@-]{3,50}$/; // huruf kecil, angka, . _ @ - (boleh berupa email)
 const MIN_PASSWORD = 8;
 const ROLES = ['admin', 'user'];
 
@@ -50,6 +50,24 @@ function safeEqual(a, b) {
   const x = crypto.createHash('sha256').update(String(a)).digest();
   const y = crypto.createHash('sha256').update(String(b)).digest();
   return crypto.timingSafeEqual(x, y);
+}
+
+// Nilai env sering terbawa tanda kutip / spasi saat disalin ke Vercel; bersihkan keduanya.
+function cleanEnv(v) {
+  let s = String(v === undefined || v === null ? '' : v).trim();
+  if (s.length >= 2 && ((s[0] === '"' && s[s.length - 1] === '"') || (s[0] === "'" && s[s.length - 1] === "'"))) {
+    s = s.slice(1, -1).trim();
+  }
+  return s;
+}
+
+// Penjelasan spesifik kenapa username ditolak (null bila valid)
+function usernameProblem(u) {
+  if (USERNAME_RE.test(u)) return null;
+  if (u.length < 3) return `terlalu pendek (${u.length} karakter, minimal 3)`;
+  if (u.length > 50) return `terlalu panjang (${u.length} karakter, maksimal 50)`;
+  const bad = [...new Set(u.replace(/[a-z0-9._@-]/g, '').split(''))].map((c) => (c === ' ' ? '"spasi"' : `"${c}"`));
+  return `mengandung karakter yang tidak diizinkan: ${bad.join(' ')}`;
 }
 
 function validatePassword(pw) {
@@ -149,7 +167,7 @@ async function requireUser(req, res, opts = {}) {
 }
 
 module.exports = {
-  COOKIE, USERNAME_RE, MIN_PASSWORD, ROLES,
+  COOKIE, USERNAME_RE, MIN_PASSWORD, ROLES, cleanEnv, usernameProblem,
   hashPassword, verifyPassword, dummyVerify, safeEqual, validatePassword,
   signToken, readToken, setSessionCookie, clearSessionCookie,
   getSessionUser, requireUser

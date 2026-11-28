@@ -1,6 +1,6 @@
 const { getClient, sendError } = require('./_supabase');
 const {
-  USERNAME_RE, hashPassword, verifyPassword, dummyVerify, safeEqual, validatePassword,
+  cleanEnv, usernameProblem, hashPassword, verifyPassword, dummyVerify, safeEqual, validatePassword,
   setSessionCookie, clearSessionCookie, requireUser
 } = require('./_auth');
 
@@ -71,13 +71,19 @@ module.exports = async (req, res) => {
 
     if (!count) {
       // Belum ada user sama sekali: admin pertama dibuat dari ADMIN_USERNAME / ADMIN_PASSWORD
-      const au = String(process.env.ADMIN_USERNAME || '').trim().toLowerCase();
-      const ap = String(process.env.ADMIN_PASSWORD || '');
+      const au = cleanEnv(process.env.ADMIN_USERNAME).toLowerCase();
+      const ap = cleanEnv(process.env.ADMIN_PASSWORD);
       if (!au || !ap) {
         return sendError(res, 503, 'Belum ada user. Set ADMIN_USERNAME dan ADMIN_PASSWORD di environment variables lalu redeploy.');
       }
-      if (!USERNAME_RE.test(au) || validatePassword(ap)) {
-        return sendError(res, 503, 'ADMIN_USERNAME / ADMIN_PASSWORD tidak memenuhi syarat (username 3-30 karakter huruf kecil/angka/._-, password minimal 8 karakter).');
+      const problems = [];
+      const uProb = usernameProblem(au);
+      if (uProb) problems.push(`ADMIN_USERNAME ${uProb}`);
+      const pProb = validatePassword(ap);
+      if (pProb) problems.push(`ADMIN_PASSWORD terbaca ${ap.length} karakter (${pProb.replace(/\.$/, '').toLowerCase()})`);
+      if (problems.length) {
+        return sendError(res, 503, 'Konfigurasi admin pertama belum valid: ' + problems.join('; ') +
+          '. Perbaiki nilainya di Vercel (tanpa tanda kutip), lalu Redeploy.');
       }
       if (!(safeEqual(username, au) & safeEqual(password, ap))) {
         await dummyVerify(password);
