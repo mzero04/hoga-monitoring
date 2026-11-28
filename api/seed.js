@@ -1,4 +1,6 @@
 const { SHEET_KEYS, getClient, sendError } = require('./_supabase');
+const { requireUser } = require('./_auth');
+const { STATUSES, DEFAULT_STATUS, logStatus } = require('./_status');
 
 // POST /api/seed  { data: { sheet_key: [row, ...] } }
 // Menghapus SEMUA data lama lalu mengisi ulang dengan data contoh.
@@ -7,6 +9,8 @@ module.exports = async (req, res) => {
     res.setHeader('Allow', 'POST');
     return sendError(res, 405, 'Method tidak diizinkan');
   }
+  const user = await requireUser(req, res, { admin: true }); // hanya admin: aksi ini menghapus semua data
+  if (!user) return;
   try {
     const supabase = getClient();
     const payload = (req.body && req.body.data) || {};
@@ -16,6 +20,7 @@ module.exports = async (req, res) => {
       (Array.isArray(payload[k]) ? payload[k] : []).forEach((row) => {
         const clean = { ...row };
         delete clean._id;
+        if (k === '3d_attachment' && !STATUSES.includes(clean.Status)) clean.Status = DEFAULT_STATUS;
         inserts.push({ sheet_key: k, data: clean });
       });
     });
@@ -24,8 +29,11 @@ module.exports = async (req, res) => {
     if (del.error) throw del.error;
 
     if (inserts.length) {
-      const ins = await supabase.from('monitoring_rows').insert(inserts);
+      const ins = await supabase.from('monitoring_rows').insert(inserts).select('id, sheet_key, data');
       if (ins.error) throw ins.error;
+      await logStatus(supabase, (ins.data || [])
+        .filter((r) => r.sheet_key === '3d_attachment')
+        .map((r) => ({ row_id: r.id, from_status: null, to_status: r.data.Status, changed_by: user.name || user.username })));
     }
     return res.status(200).json({ status: 'success', inserted: inserts.length });
   } catch (err) {

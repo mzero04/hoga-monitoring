@@ -5,6 +5,8 @@
  * Script Properties wajib (Project Settings > Script Properties):
  *   SYNC_ENDPOINT = https://<domain-vercel-anda>/api/sync
  *   SYNC_SECRET   = (string rahasia yang sama dengan env SYNC_SECRET di Vercel)
+ *   SPREADSHEET_ID = (opsional jika script dibuat dari Extensions > Apps Script; WAJIB jika script standalone)
+ *                    ID ada di URL sheet: docs.google.com/spreadsheets/d/<ID>/edit
  *
  * Kolom tersembunyi "_id" dan "_updated" ditambahkan otomatis di tiap sheet.
  * Jangan diubah / dihapus: keduanya dipakai untuk mencocokkan baris dengan database.
@@ -13,11 +15,11 @@
 const SHEETS = {
   '3d_attachment': {
     name: '3D Attachment',
-    columns: ['No', 'Line', 'Request By', 'Jenis Attachment', 'Qty']
+    columns: ['No', 'Line', 'Request By', 'Jenis Attachment', 'Qty', 'Status']
   },
   'attachment_monitoring': {
     name: 'Attachment Monitoring',
-    columns: ['No', 'Module', 'Nama OP', 'Proses', 'Foto', 'Standar', 'Pre-layout', 'Actual', 'Opini Technisi', 'REMARKS']
+    columns: ['No', 'Line', 'Module', 'Nama OP', 'Proses', 'Foto', 'Standar', 'Pre-layout', 'Actual', 'Opini Technisi', 'REMARKS']
   },
   'balance_hangtag': {
     name: 'Balance Hangtag',
@@ -72,6 +74,16 @@ function doPost(e) {
   }
 }
 
+// Spreadsheet target: pakai Script Property SPREADSHEET_ID bila ada, kalau tidak pakai spreadsheet tempat script terpasang.
+function ss_() {
+  const id = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
+  const ss = id ? SpreadsheetApp.openById(id.trim()) : SpreadsheetApp.getActiveSpreadsheet();
+  if (!ss) {
+    throw new Error('Spreadsheet tidak ditemukan. Isi Script Property SPREADSHEET_ID dengan ID Google Sheet Anda.');
+  }
+  return ss;
+}
+
 function json_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
@@ -84,9 +96,10 @@ function installTriggers() {
     const h = t.getHandlerFunction();
     if (h === 'onSheetEdit' || h === 'scheduledSync') ScriptApp.deleteTrigger(t);
   });
-  ScriptApp.newTrigger('onSheetEdit').forSpreadsheet(SpreadsheetApp.getActive()).onEdit().create();
+  ScriptApp.newTrigger('onSheetEdit').forSpreadsheet(ss_()).onEdit().create();
   ScriptApp.newTrigger('scheduledSync').timeBased().everyMinutes(1).create();
-  SpreadsheetApp.getActive().toast('Trigger otomatis terpasang (saat sel diedit + tiap 1 menit).', 'HOGA B Sync', 8);
+  console.log('Trigger otomatis terpasang (saat sel diedit + tiap 1 menit).');
+  try { ss_().toast('Trigger otomatis terpasang (saat sel diedit + tiap 1 menit).', 'HOGA B Sync', 8); } catch (e) { /* standalone: tidak ada UI */ }
 }
 
 // Saat user mengedit sel: langsung sinkron. Bila script sedang sibuk, dilewati (trigger 1 menit akan menyusul).
@@ -243,7 +256,7 @@ function deleteRow_(payload) {
 function getSheet_(key) {
   const cfg = SHEETS[key];
   if (!cfg) throw new Error('sheet_key tidak dikenal: ' + key);
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const ss = ss_();
   let sh = ss.getSheetByName(cfg.name);
   if (!sh) sh = ss.insertSheet(cfg.name);
 
@@ -251,7 +264,25 @@ function getSheet_(key) {
     sh.getRange(1, 1, 1, cfg.columns.length).setValues([cfg.columns]);
     sh.setFrozenRows(1);
   }
-  const headers = readHeaders_(sh);
+  let headers = readHeaders_(sh);
+
+  // Sheet lama belum punya kolom baru (mis. Status, Line): tambahkan sebelum kolom tersembunyi _id/_updated.
+  const missing = cfg.columns.filter(function (c) { return headers.indexOf(c) === -1; });
+  if (missing.length) {
+    const firstMeta = headers.findIndex(function (h) { return META.indexOf(h) !== -1; });
+    const at = firstMeta === -1 ? headers.length + 1 : firstMeta + 1; // posisi kolom (1-based)
+    if (firstMeta !== -1) sh.insertColumnsBefore(at, missing.length);
+    sh.getRange(1, at, 1, missing.length).setValues([missing]);
+    headers = readHeaders_(sh);
+
+    // Kolom baru masih kosong, padahal database sudah punya nilainya. Nolkan versi (_updated) semua baris
+    // supaya server menganggap sheet basi dan MENGISI kolom baru dari database, bukan menimpa database dengan sel kosong.
+    const uCol = headers.indexOf('_updated') + 1;
+    if (uCol > 0 && sh.getLastRow() >= 2) {
+      sh.getRange(2, uCol, sh.getLastRow() - 1, 1).setValue(0);
+    }
+  }
+
   META.forEach(function (m) {
     if (headers.indexOf(m) === -1) {
       headers.push(m);

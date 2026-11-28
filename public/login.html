@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Login - HOGA B Action Plan</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: { extend: { fontFamily: { sans: ['Inter', 'sans-serif'] },
+                colors: { navy: { 800: '#1e293b', 900: '#0f172a', 950: '#090d16' } } } }
+        }
+    </script>
+</head>
+<body class="min-h-screen bg-navy-950 font-sans antialiased text-slate-800 flex items-center justify-center p-4"
+      style="background-image: radial-gradient(ellipse at top left, #1e3a8a55, transparent 55%), radial-gradient(ellipse at bottom right, #0e749044, transparent 50%);">
+
+    <main class="w-full max-w-sm">
+        <div class="flex flex-col items-center text-center mb-6">
+            <div class="w-12 h-12 rounded-2xl bg-blue-600 shadow-lg shadow-blue-600/30 flex items-center justify-center mb-3">
+                <svg class="w-6 h-6 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg>
+            </div>
+            <h1 class="text-xl font-extrabold text-white tracking-tight">HOGA B</h1>
+            <p class="text-xs text-slate-400 mt-0.5">Action Plan &amp; Production Monitoring System</p>
+        </div>
+
+        <form id="login-form" class="bg-white rounded-2xl shadow-2xl border border-slate-200 p-6 space-y-4" novalidate>
+            <div>
+                <h2 class="text-base font-bold text-slate-900">Masuk</h2>
+                <p class="text-xs text-slate-500 mt-0.5">Gunakan akun yang diberikan oleh admin.</p>
+            </div>
+
+            <div id="login-error" role="alert" class="hidden text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2"></div>
+
+            <div>
+                <label for="username" class="block text-xs font-bold text-slate-700 mb-1">Username</label>
+                <input id="username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus
+                       class="w-full px-3 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition">
+            </div>
+            <div>
+                <label for="password" class="block text-xs font-bold text-slate-700 mb-1">Password</label>
+                <div class="relative">
+                    <input id="password" name="password" type="password" autocomplete="current-password" required
+                           class="w-full pl-3 pr-16 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition">
+                    <button type="button" id="toggle-pw" class="absolute inset-y-0 right-0 px-3 text-[11px] font-semibold text-slate-500 hover:text-slate-800">Tampilkan</button>
+                </div>
+            </div>
+
+            <button id="login-btn" type="submit"
+                    class="w-full py-2.5 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-60 disabled:cursor-not-allowed rounded-lg shadow-sm shadow-blue-600/20 transition">
+                Masuk
+            </button>
+        </form>
+        <p class="text-center text-[11px] text-slate-500 mt-4">Lupa password? Hubungi admin untuk mereset.</p>
+    </main>
+
+    <script>
+        const form = document.getElementById('login-form');
+        const errBox = document.getElementById('login-error');
+        const btn = document.getElementById('login-btn');
+        const pw = document.getElementById('password');
+
+        document.getElementById('toggle-pw').addEventListener('click', (e) => {
+            const show = pw.type === 'password';
+            pw.type = show ? 'text' : 'password';
+            e.target.textContent = show ? 'Sembunyikan' : 'Tampilkan';
+        });
+
+        // Sudah login? langsung ke aplikasi
+        fetch('/api/auth').then(r => { if (r.ok) location.replace('/'); }).catch(() => {});
+
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            errBox.classList.add('hidden');
+            const username = document.getElementById('username').value.trim();
+            if (!username || !pw.value) {
+                errBox.textContent = 'Username dan password wajib diisi.';
+                errBox.classList.remove('hidden');
+                return;
+            }
+            btn.disabled = true;
+            btn.textContent = 'Memeriksa...';
+            try {
+                const res = await fetch('/api/auth?action=login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username, password: pw.value })
+                });
+                let json = null;
+                try { json = await res.json(); } catch (_) { /* bukan JSON */ }
+                if (res.ok && json && json.status === 'success') {
+                    location.replace('/');
+                    return;
+                }
+                throw new Error((json && json.message) || `Gagal masuk (HTTP ${res.status}). Pastikan API berjalan.`);
+            } catch (err) {
+                errBox.textContent = err.message;
+                errBox.classList.remove('hidden');
+                pw.select();
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Masuk';
+            }
+        });
+    </script>
+</body>
+</html>

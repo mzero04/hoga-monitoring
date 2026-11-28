@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const { SHEET_KEYS, getClient, sendError } = require('./_supabase');
 const { planSync, rowForSheet, markSynced } = require('./_sheet');
+const { STATUSES, DEFAULT_STATUS, currentStatus, logStatus } = require('./_status');
 
 function secretOk(given) {
   const expected = process.env.SYNC_SECRET || '';
@@ -48,13 +49,21 @@ module.exports = async (req, res) => {
       const p = plans[key];
       const out = { writeback: [], append: [], deleteRefs: p.deleteRefs };
 
+      const is3d = key === '3d_attachment';
+
       // 1. Baris baru dari sheet -> insert
       for (const part of chunks(p.insert, CHUNK)) {
+        if (is3d) part.forEach((c) => { if (!STATUSES.includes(c.data.Status)) c.data.Status = DEFAULT_STATUS; });
         const { data: ins, error: e1 } = await supabase
           .from('monitoring_rows')
           .insert(part.map((c) => ({ sheet_key: key, data: c.data, sheet_synced_at: nowIso })))
           .select('id, data, updated_at');
         if (e1) throw e1;
+        if (is3d) {
+          await logStatus(supabase, (ins || []).map((r) => ({
+            row_id: r.id, from_status: null, to_status: r.data.Status, changed_by: 'Google Sheet'
+          })));
+        }
         (ins || []).forEach((row, i) => {
           out.writeback.push({ ref: part[i].ref, expectId: part[i].expectId, row: rowForSheet(row) });
         });
@@ -63,6 +72,17 @@ module.exports = async (req, res) => {
 
       // 2. Baris yang diedit di sheet -> update
       for (const part of chunks(p.update, 10)) {
+        const statusLogs = [];
+        if (is3d) {
+          part.forEach((u) => {
+            const oldS = currentStatus((dbById.get(u.id) || {}).data);
+            // Sel Status kosong / tidak valid di sheet tidak boleh menghapus status yang sudah ada
+            if (!STATUSES.includes(u.data.Status)) u.data.Status = oldS;
+            if (u.data.Status !== oldS) {
+              statusLogs.push({ row_id: u.id, from_status: oldS, to_status: u.data.Status, changed_by: 'Google Sheet' });
+            }
+          });
+        }
         const results = await Promise.all(part.map((u) =>
           supabase
             .from('monitoring_rows')
@@ -77,6 +97,7 @@ module.exports = async (req, res) => {
           out.writeback.push({ ref: part[i].ref, expectId: part[i].expectId, row: rowForSheet(r.data) });
           summary.updated += 1;
         });
+        await logStatus(supabase, statusLogs);
       }
 
       // 3. Database menang / perbaiki versi di sheet

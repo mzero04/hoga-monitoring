@@ -63,3 +63,13 @@
         transform: translateX(0);
     }
 }
+
+/* Baris tombol user (Kelola User / Ganti Password / Keluar) ditumpuk di rail sidebar yang diciutkan */
+@media (min-width: 1024px) {
+    #app-sidebar.sidebar-collapsed .user-actions {
+        flex-direction: column;
+    }
+    #app-sidebar.sidebar-collapsed .user-actions .sidebar-footer-btn {
+        width: 100%;
+    }
+}

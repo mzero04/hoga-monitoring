@@ -9,6 +9,7 @@ let sheetSyncEnabled = false;
 
 // 4. INITIALIZATION
 document.addEventListener('DOMContentLoaded', async () => {
+    if (!(await loadCurrentUser())) return; // belum login -> dialihkan ke /login
     populateLineDropdown();
     initSidebarState();
     Object.keys(SHEET_CONFIG).forEach(k => (appData[k] = []));
@@ -75,6 +76,10 @@ async function api(path, options = {}) {
     });
     let json = null;
     try { json = await res.json(); } catch (e) { /* non-JSON response */ }
+    if (res.status === 401) {
+        if (!/^\/login/.test(location.pathname)) location.href = '/login';
+        throw new Error((json && json.message) || 'Sesi berakhir, silakan login kembali.');
+    }
     if (!res.ok || !json || json.status !== 'success') {
         throw new Error((json && json.message) || `Permintaan gagal (HTTP ${res.status})`);
     }
@@ -239,7 +244,7 @@ function clearSearch() {
 function matchesLineFilter(row, sheetKey) {
     if (selectedLine === 'ALL') return true;
     const rawLine = sheetKey === 'attachment_monitoring'
-        ? String(row['Module'] || '')
+        ? String(row['Line'] || row['Module'] || '')
         : String(row['Line'] || '');
 
     const normalizedRowLine = rawLine.toUpperCase().replace(/\bB(\d)\b/g, 'B0$1');
@@ -504,7 +509,7 @@ function renderOverviewDashboard() {
                 <div class="p-4 hover:bg-slate-50 transition">
                     <div class="flex items-center justify-between gap-2 mb-1">
                         <div class="flex items-center gap-2">
-                            <span class="px-2 py-0.5 text-[11px] font-bold bg-cyan-100 text-cyan-800 rounded">${escapeHtml(r['Module'])}</span>
+                            <span class="px-2 py-0.5 text-[11px] font-bold bg-cyan-100 text-cyan-800 rounded">${escapeHtml(r['Line'] ? r['Line'] + ' · ' + r['Module'] : r['Module'])}</span>
                             <span class="text-xs font-bold text-slate-800">${escapeHtml(r['Proses'])}</span>
                         </div>
                         <span class="px-2 py-0.5 text-[10px] font-bold border rounded-md ${badgeCls}">${escapeHtml(r['Opini Technisi'])}</span>
@@ -565,6 +570,11 @@ function renderSheetTable(sheetKey) {
                 ${cellsHtml}
                 <td class="px-3.5 py-3 text-right whitespace-nowrap align-middle">
                     <div class="inline-flex items-center gap-1">
+                        ${sheetKey === '3d_attachment' ? `
+                        <button onclick="openStatusHistory(${Number(row._id)})" title="Riwayat Status"
+                                class="p-1.5 text-slate-500 hover:text-purple-600 hover:bg-purple-50 rounded-lg transition">
+                            <i data-lucide="history" class="w-3.5 h-3.5"></i>
+                        </button>` : ''}
                         <button onclick="openRowModal(${originalIndex})" title="Edit Baris"
                                 class="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition">
                             <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
@@ -584,7 +594,12 @@ function renderSheetQuickStats(sheetKey, rows) {
     const container = document.getElementById('sheet-quick-stats');
     if (sheetKey === '3d_attachment') {
         const sumQty = rows.reduce((s, r) => s + (Number(r['Qty']) || 0), 0);
-        container.innerHTML = `<span class="px-3 py-1 text-xs font-bold bg-purple-50 text-purple-700 border border-purple-200 rounded-lg">Total Qty Request: ${sumQty} pcs</span>`;
+        const cnt = s => rows.filter(r => statusOf(r) === s).length;
+        container.innerHTML = `
+            <span class="px-3 py-1 text-xs font-bold bg-purple-50 text-purple-700 border border-purple-200 rounded-lg">Total Qty Request: ${sumQty} pcs</span>
+            <span class="px-3 py-1 text-xs font-bold ${STATUS_STYLE['Waiting Approval'].chip} rounded-lg">Waiting Approval: ${cnt('Waiting Approval')}</span>
+            <span class="px-3 py-1 text-xs font-bold ${STATUS_STYLE['In Progress'].chip} rounded-lg">In Progress: ${cnt('In Progress')}</span>
+            <span class="px-3 py-1 text-xs font-bold ${STATUS_STYLE['Done'].chip} rounded-lg">Done: ${cnt('Done')}</span>`;
     } else if (sheetKey === 'attachment_monitoring') {
         const okCount = rows.filter(r => String(r['Opini Technisi']).toLowerCase().includes('ok')).length;
         container.innerHTML = `
@@ -624,7 +639,7 @@ function formatCellContent(sheetKey, col, val, row) {
         const imgUrl = strVal.startsWith('http')
             ? strVal
             : `https://placehold.co/600x400/1e293b/38bdf8?text=${encodeURIComponent(row['Proses'] || 'Attachment')}`;
-        const caption = `${row['Module'] || ''} - ${row['Proses'] || ''} (${row['Nama OP'] || ''})`;
+        const caption = `${[row['Line'], row['Module']].filter(Boolean).join(' · ')} - ${row['Proses'] || ''} (${row['Nama OP'] || ''})`;
         return `
             <button onclick="openPhotoModal('${escapeAttr(imgUrl)}', '${escapeAttr(caption)}')"
                     class="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold bg-cyan-50 hover:bg-cyan-100 text-cyan-700 border border-cyan-200 rounded-lg transition whitespace-nowrap">
@@ -665,6 +680,10 @@ function formatCellContent(sheetKey, col, val, row) {
             ? 'bg-rose-100 text-rose-800 border-rose-300'
             : 'bg-amber-50 text-amber-800 border-amber-200';
         return `<span class="inline-flex items-center px-2.5 py-0.5 text-xs font-extrabold border rounded-full ${badgeCls}">${num} pcs</span>`;
+    }
+
+    if (sheetKey === '3d_attachment' && col === 'Status') {
+        return renderStatusControl(row);
     }
 
     if (sheetKey === '3d_attachment' && col === 'Qty') {
@@ -737,7 +756,8 @@ function openRowModal(editIndex) {
         }
 
         if (field.type === 'select') {
-            const opts = field.options.map(opt =>
+            const optList = (defaultVal && !field.options.includes(defaultVal)) ? [defaultVal, ...field.options] : field.options;
+            const opts = optList.map(opt =>
                 `<option value="${escapeAttr(opt)}" ${defaultVal === opt ? 'selected' : ''}>${escapeHtml(opt)}</option>`
             ).join('');
             return `
@@ -873,6 +893,97 @@ async function deleteRow(index) {
         console.error(e);
         showToast('Gagal menghapus: ' + e.message);
     }
+}
+
+// 9b. STATUS TRACKING (3D Attachment)
+const STATUS_STYLE = {
+    'Waiting Approval': { chip: 'bg-amber-50 text-amber-700 border border-amber-200',   on: 'bg-amber-500 text-white',   dot: 'bg-amber-500' },
+    'In Progress':      { chip: 'bg-blue-50 text-blue-700 border border-blue-200',      on: 'bg-blue-600 text-white',    dot: 'bg-blue-600' },
+    'Done':             { chip: 'bg-emerald-50 text-emerald-700 border border-emerald-200', on: 'bg-emerald-600 text-white', dot: 'bg-emerald-600' }
+};
+const statusBusy = new Set();
+
+function statusOf(row) {
+    return ATTACHMENT_STATUSES.includes(row['Status']) ? row['Status'] : ATTACHMENT_STATUSES[0];
+}
+
+function formatDateTime(iso) {
+    const d = new Date(iso);
+    if (isNaN(d)) return '-';
+    return d.toLocaleString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+function renderStatusControl(row) {
+    const cur = statusOf(row);
+    const id = Number(row._id);
+    const buttons = ATTACHMENT_STATUSES.map(st => {
+        const active = st === cur;
+        const cls = active ? STATUS_STYLE[st].on : 'bg-white text-slate-500 hover:bg-slate-100';
+        return `<button type="button" ${active ? 'aria-pressed="true"' : ''} onclick="setStatus(${id}, '${st}')"
+                    class="px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap transition ${cls}">${st}</button>`;
+    }).join('');
+    const meta = row._statusAt
+        ? `<div class="mt-1 text-[10px] text-slate-400 whitespace-nowrap">Diupdate ${escapeHtml(formatDateTime(row._statusAt))}${row._statusBy ? ' oleh ' + escapeHtml(row._statusBy) : ''}</div>`
+        : '';
+    return `<div><div class="inline-flex rounded-lg border border-slate-200 overflow-hidden divide-x divide-slate-200">${buttons}</div>${meta}</div>`;
+}
+
+async function setStatus(id, to) {
+    const row = (appData['3d_attachment'] || []).find(r => Number(r._id) === Number(id));
+    if (!row || statusBusy.has(id) || statusOf(row) === to) return;
+    statusBusy.add(id);
+    try {
+        const json = await api('/api/status', { method: 'POST', body: JSON.stringify({ id, to }) });
+        const idx = appData['3d_attachment'].findIndex(r => Number(r._id) === Number(id));
+        if (idx >= 0) appData['3d_attachment'][idx] = json.row;
+        touchLastUpdated();
+        renderAll();
+        showToast(`Status diubah menjadi "${to}".`);
+        notifySheetResult(json.sheet);
+    } catch (e) {
+        console.error(e);
+        showToast('Gagal mengubah status: ' + e.message);
+    } finally {
+        statusBusy.delete(id);
+    }
+}
+
+async function openStatusHistory(id) {
+    const row = (appData['3d_attachment'] || []).find(r => Number(r._id) === Number(id));
+    const modal = document.getElementById('status-modal');
+    document.getElementById('status-modal-sub').textContent = row
+        ? `${row['Line'] || ''} · ${row['Jenis Attachment'] || ''}`
+        : '';
+    const body = document.getElementById('status-modal-body');
+    body.innerHTML = '<p class="text-xs text-slate-400 text-center py-6">Memuat riwayat...</p>';
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+    try {
+        const json = await api('/api/status?id=' + encodeURIComponent(id));
+        if (!json.logs.length) {
+            body.innerHTML = '<p class="text-xs text-slate-400 text-center py-6">Belum ada riwayat perubahan status.</p>';
+            return;
+        }
+        body.innerHTML = '<ol class="relative border-l-2 border-slate-200 ml-2 space-y-5">' + json.logs.map(l => {
+            const st = STATUS_STYLE[l.to_status] || STATUS_STYLE['Waiting Approval'];
+            const change = l.from_status
+                ? `<span class="text-slate-400">${escapeHtml(l.from_status)}</span> <span class="text-slate-400">→</span> <strong>${escapeHtml(l.to_status)}</strong>`
+                : `Dibuat dengan status <strong>${escapeHtml(l.to_status)}</strong>`;
+            return `<li class="pl-5 relative">
+                <span class="absolute -left-[7px] top-1 w-3 h-3 rounded-full ring-2 ring-white ${st.dot}"></span>
+                <div class="text-xs text-slate-800">${change}</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">${escapeHtml(formatDateTime(l.changed_at))} · oleh ${escapeHtml(l.changed_by)}</div>
+            </li>`;
+        }).join('') + '</ol>';
+    } catch (e) {
+        body.innerHTML = `<p class="text-xs text-rose-600 text-center py-6">Gagal memuat riwayat: ${escapeHtml(e.message)}</p>`;
+    }
+}
+
+function closeStatusModal() {
+    const modal = document.getElementById('status-modal');
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
 }
 
 // 10. CSV EXPORT

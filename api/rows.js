@@ -1,10 +1,12 @@
 const { SHEET_KEYS, getClient, toClientRow, sendError } = require('./_supabase');
 const { isConfigured, pushUpsert, pushDelete } = require('./_sheet');
+const { requireUser } = require('./_auth');
+const { STATUSES, DEFAULT_STATUS, currentStatus, logStatus, latestStatusMeta } = require('./_status');
 
 function cleanRow(row) {
   const out = {};
   Object.keys(row || {}).forEach((k) => {
-    if (k !== '_id') out[k] = row[k];
+    if (!k.startsWith('_')) out[k] = row[k]; // buang _id & metadata klien (_statusAt, dll.)
   });
   return out;
 }
@@ -21,6 +23,10 @@ async function safe(fn) {
 }
 
 module.exports = async (req, res) => {
+  const user = await requireUser(req, res);
+  if (!user) return;
+  const who = user.name || user.username;
+
   try {
     const supabase = getClient();
 
@@ -35,8 +41,13 @@ module.exports = async (req, res) => {
 
       const grouped = {};
       SHEET_KEYS.forEach((k) => (grouped[k] = []));
+      const meta = await latestStatusMeta(supabase);
       (data || []).forEach((r) => {
-        if (grouped[r.sheet_key]) grouped[r.sheet_key].push(toClientRow(r));
+        if (!grouped[r.sheet_key]) return;
+        const row = toClientRow(r);
+        const m = r.sheet_key === '3d_attachment' ? meta.get(r.id) : null;
+        if (m) { row._statusAt = m.at; row._statusBy = m.by; }
+        grouped[r.sheet_key].push(row);
       });
       return res.status(200).json({ status: 'success', data: grouped, sheetSync: isConfigured() });
     }
@@ -47,15 +58,25 @@ module.exports = async (req, res) => {
       if (!SHEET_KEYS.includes(sheet_key)) return sendError(res, 400, 'sheet_key tidak valid');
       if (!row || typeof row !== 'object') return sendError(res, 400, 'row wajib diisi');
 
+      const clean = cleanRow(row);
+      if (sheet_key === '3d_attachment' && !STATUSES.includes(clean.Status)) clean.Status = DEFAULT_STATUS;
+
       const { data, error } = await supabase
         .from('monitoring_rows')
-        .insert({ sheet_key, data: cleanRow(row) })
+        .insert({ sheet_key, data: clean })
         .select('id, data, updated_at')
         .single();
       if (error) throw error;
 
+      const out = toClientRow(data);
+      if (sheet_key === '3d_attachment') {
+        const at = new Date().toISOString();
+        if (await logStatus(supabase, { row_id: data.id, from_status: null, to_status: clean.Status, changed_by: who, changed_at: at })) {
+          out._statusAt = at; out._statusBy = who;
+        }
+      }
       const sheet = await safe(() => pushUpsert(supabase, sheet_key, data));
-      return res.status(201).json({ status: 'success', row: toClientRow(data), sheet });
+      return res.status(201).json({ status: 'success', row: out, sheet });
     }
 
     // PUT /api/rows?id=123  { sheet_key, row }
@@ -66,17 +87,33 @@ module.exports = async (req, res) => {
       if (!SHEET_KEYS.includes(sheet_key)) return sendError(res, 400, 'sheet_key tidak valid');
       if (!row || typeof row !== 'object') return sendError(res, 400, 'row wajib diisi');
 
+      const clean = cleanRow(row);
+      let before = null;
+      if (sheet_key === '3d_attachment') {
+        const { data: old } = await supabase
+          .from('monitoring_rows').select('data').eq('id', id).eq('sheet_key', sheet_key).maybeSingle();
+        before = currentStatus(old && old.data);
+        if (!STATUSES.includes(clean.Status)) clean.Status = before;
+      }
+
       const { data, error } = await supabase
         .from('monitoring_rows')
-        .update({ data: cleanRow(row) })
+        .update({ data: clean })
         .eq('id', id)
         .eq('sheet_key', sheet_key)
         .select('id, data, updated_at')
         .single();
       if (error) throw error;
 
+      const out = toClientRow(data);
+      if (before && clean.Status !== before) {
+        const at = new Date().toISOString();
+        if (await logStatus(supabase, { row_id: id, from_status: before, to_status: clean.Status, changed_by: who, changed_at: at })) {
+          out._statusAt = at; out._statusBy = who;
+        }
+      }
       const sheet = await safe(() => pushUpsert(supabase, sheet_key, data));
-      return res.status(200).json({ status: 'success', row: toClientRow(data), sheet });
+      return res.status(200).json({ status: 'success', row: out, sheet });
     }
 
     // DELETE /api/rows?id=123

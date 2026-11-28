@@ -1,78 +1,93 @@
 # HOGA B – Action Plan & Production Monitoring System
 
 Frontend statis (Tailwind + JS) + API serverless Vercel + database Supabase,
-dengan **sinkronisasi dua arah ke Google Sheet lewat Apps Script**.
-Tampilan sama persis dengan versi 1 file HTML sebelumnya.
+dengan **login (admin menambah user)** dan **sinkronisasi dua arah ke Google Sheet lewat Apps Script**.
 
 ## Struktur
 
 ```
-├── public/                 # frontend (index.html, css/, js/)
+├── public/
+│   ├── index.html, login.html
+│   ├── css/style.css
+│   └── js/ data.js (skema & data contoh) · app.js (aplikasi) · users.js (sesi & kelola user)
 ├── api/
-│   ├── _supabase.js        # klien Supabase (service_role, hanya di server)
-│   ├── _sheet.js           # logika rekonsiliasi sheet <-> database
-│   ├── rows.js             # CRUD baris + dorong perubahan ke sheet
-│   ├── sync.js             # dipanggil Apps Script: terima snapshot sheet
-│   ├── sync-now.js         # dipanggil tombol "Sync Google Sheet"
-│   └── seed.js             # isi ulang dengan data contoh
-├── apps-script/Code.gs     # tempel di Google Sheet > Extensions > Apps Script
+│   ├── auth.js        # login / logout / ganti password / cek sesi
+│   ├── users.js       # kelola user (admin)
+│   ├── rows.js        # CRUD baris (wajib login)
+│   ├── status.js      # ubah status 3D Attachment + riwayat
+│   ├── seed.js        # muat data contoh (admin)
+│   ├── sync.js        # dipanggil Apps Script
+│   ├── sync-now.js    # tombol "Sync Google Sheet"
+│   └── _auth.js, _status.js, _sheet.js, _supabase.js   # helper (bukan endpoint)
+├── apps-script/Code.gs
 ├── supabase/
-│   ├── schema.sql          # instalasi baru
-│   └── migration_sheet_sync.sql   # bila database sudah dibuat dari versi sebelumnya
+│   ├── schema.sql                    # instalasi baru
+│   ├── migration_auth_status.sql     # database yang sudah ada (login + status + kolom Line)
+│   └── migration_sheet_sync.sql      # (versi lama) kolom sinkronisasi sheet
 ├── vercel.json
 └── .env.example
 ```
 
-## Cara kerja sinkronisasi
+## Fitur
 
-- **Aplikasi → Sheet:** setiap tambah / ubah / hapus di aplikasi langsung dikirim ke sheet.
-- **Sheet → Aplikasi:** Apps Script mengirim isi sheet ke server saat sel diedit dan tiap 1 menit.
-  Aplikasi memuat ulang data sendiri tiap 60 detik, atau langsung lewat tombol **Sync Google Sheet**.
-- Setiap sheet mendapat 2 kolom tersembunyi di paling kanan, `_id` dan `_updated`. **Jangan dihapus atau diubah**;
-  keduanya dipakai untuk mencocokkan baris sheet dengan baris database.
-- Baris baru yang diketik di sheet otomatis masuk database. Baris yang dihapus di salah satu sisi ikut terhapus di sisi lain.
-- Bila baris yang sama diubah di dua tempat sebelum sempat sinkron, **versi di database (aplikasi) yang menang**.
-- Proteksi: bila lebih dari 50% baris (minimal 5) hilang dari sheet sekaligus, penghapusan diabaikan dan baris dipulihkan
-  ke sheet. Penghapusan massal yang disengaja harus dilakukan lewat aplikasi.
-- Kegagalan menghubungi sheet tidak menggagalkan penyimpanan di aplikasi; sinkron berikutnya merapikannya.
-- Baris di sheet dianggap berisi data bila ada satu sel saja yang terisi (termasuk kolom "No").
-  Hindari mengisi nomor urut di baris kosong.
+**Login & user**
+- Semua halaman data dan API wajib login. Sesi 7 hari (cookie HttpOnly), password disimpan sebagai hash (scrypt).
+- **Admin** bisa: tambah user, reset password, jadikan admin/user biasa, nonaktifkan, hapus (menu **Kelola User** di sidebar), dan memakai tombol reset data contoh.
+- **User biasa** bisa: melihat, menambah, mengubah, menghapus data, dan mengubah status 3D Attachment. Tidak bisa mengelola user atau reset data.
+- Setiap user bisa mengganti password sendiri (ikon kunci). Password yang direset admin atau diganti langsung membuat sesi lama keluar.
+- Akun terkunci 5 menit setelah 5 kali salah password. Selalu tersisa minimal satu admin aktif.
 
-## Langkah setup
+**3D Attachment – status tracking**
+- Tiap baris punya tombol **Waiting Approval / In Progress / Done**. Baris baru otomatis *Waiting Approval*.
+- Setiap perubahan tercatat (dari status apa, ke apa, oleh siapa, kapan). Lihat lewat ikon jam di kolom Aksi.
+- Kolom `Status` ikut tersinkron ke Google Sheet. Mengubah sel Status di sheet juga tercatat (oleh "Google Sheet").
+
+**Attachment Monitoring**
+- Kolom baru **Line** (B01–B32) dan **Module** berupa pilihan: Part, Lining, Hood, Front, Backsleeve, Join, Assembly.
+- Filter Line global memakai kolom Line. Data lama yang berisi "B12 - Mod 03" tetap tampil (nilainya dipertahankan).
+
+## Setup
 
 ### 1. Supabase
-1. Buat project di https://supabase.com.
-2. **SQL Editor** → jalankan `supabase/schema.sql`.
-   *(Sudah pernah menjalankan versi lama? Jalankan `supabase/migration_sheet_sync.sql` saja.)*
+1. Buat project di https://supabase.com, lalu **SQL Editor**.
+2. Instalasi baru: jalankan `supabase/schema.sql`.
+   **Sudah punya database dari versi sebelumnya:** jalankan `supabase/migration_auth_status.sql` (aman diulang). Lakukan ini **sebelum** deploy versi baru, kalau tidak aplikasi menampilkan error tabel tidak ditemukan.
 3. **Project Settings → API**: catat `Project URL` dan `service_role` key.
 
-### 2. Deploy ke Vercel (dulu tanpa sheet)
-1. Push ke GitHub → **Add New → Project** di Vercel (atau `npx vercel`).
-2. Environment Variables: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`.
-3. Deploy, lalu catat domainnya, misalnya `https://hoga-b.vercel.app`.
+### 2. Vercel – Environment Variables
+| Nama | Isi | Wajib |
+|---|---|---|
+| `SUPABASE_URL` | Project URL Supabase | Ya |
+| `SUPABASE_SERVICE_ROLE_KEY` | key `service_role` | Ya |
+| `AUTH_SECRET` | string acak ≥ 16 karakter (disarankan 32+). Dipakai menandatangani cookie sesi | Ya |
+| `ADMIN_USERNAME` | username admin pertama (huruf kecil/angka/`.`/`_`/`-`, 3–30 karakter) | Ya, untuk login pertama |
+| `ADMIN_PASSWORD` | password admin pertama (min. 8 karakter) | Ya, untuk login pertama |
+| `APPS_SCRIPT_URL`, `SYNC_SECRET` | untuk sinkron Google Sheet | Opsional |
 
-### 3. Pasang Apps Script
-1. Buat string rahasia acak yang panjang (ini `SYNC_SECRET`).
-2. Buka Google Sheet → **Extensions → Apps Script** → hapus isi lama → tempel seluruh `apps-script/Code.gs` → simpan.
-3. **Project Settings (ikon roda gigi) → Script Properties** → tambahkan:
-   - `SYNC_ENDPOINT` = `https://hoga-b.vercel.app/api/sync` (domain Anda + `/api/sync`)
-   - `SYNC_SECRET` = string rahasia dari langkah 1
-4. **Deploy → New deployment → Web app**: *Execute as:* **Me**, *Who has access:* **Anyone** → Deploy → salin URL `/exec`.
-   Bila nanti mengubah `Code.gs`, buat versi baru: Deploy → Manage deployments → Edit → New version.
-5. Di editor, pilih fungsi **installTriggers** → **Run** (setujui izin akses) satu kali.
+Membuat string acak di PowerShell:
+```powershell
+-join ((48..57)+(65..90)+(97..122) | Get-Random -Count 40 | ForEach-Object {[char]$_})
+```
+Setelah mengisi variabel, **Redeploy**.
 
-### 4. Hubungkan Vercel ke Apps Script
-Tambahkan di Vercel Environment Variables lalu **Redeploy**:
-- `APPS_SCRIPT_URL` = URL `/exec` dari langkah 3.4
-- `SYNC_SECRET` = string rahasia yang sama
+### 3. Login pertama
+Buka aplikasi → login dengan `ADMIN_USERNAME` / `ADMIN_PASSWORD`. Akun admin dibuat otomatis saat itu (hanya jika belum ada user sama sekali).
+Setelah itu tambah user lain lewat **Kelola User**. `ADMIN_USERNAME` / `ADMIN_PASSWORD` sudah tidak dipakai lagi dan boleh dihapus dari Vercel; ganti password admin lewat ikon kunci.
 
-### 5. Sinkron pertama
-> **Penting:** sinkron pertama menggabungkan isi sheet dan isi database. Pastikan salah satunya kosong,
-> atau datanya memang berbeda, supaya tidak terjadi baris ganda. Misalnya, jangan klik reset data contoh
-> bila sheet sudah berisi data asli.
+### 4. Google Sheet (opsional)
+1. Extensions → Apps Script → tempel seluruh `apps-script/Code.gs`.
+2. **Project Settings → Script Properties**: `SYNC_ENDPOINT` = `https://<domain-vercel>/api/sync`, `SYNC_SECRET` (sama dengan di Vercel), dan `SPREADSHEET_ID` (ID dari URL sheet).
+3. **Deploy → New deployment → Web app** (*Execute as:* Me, *Who has access:* Anyone) → salin URL `/exec` ke `APPS_SCRIPT_URL` di Vercel → Redeploy.
+4. Jalankan fungsi `installTriggers` sekali.
 
-Klik **Sync Google Sheet** di sidebar aplikasi (atau menu **HOGA B Sync → Sinkronkan sekarang** di Google Sheet).
-Header sheet harus sama dengan nama kolom di aplikasi (baris 1). Sheet yang belum ada akan dibuat otomatis.
+**Sudah memasang Code.gs versi lama?** Tempel versi baru, lalu **Deploy → Manage deployments → Edit → New version**. Kolom `Status` (3D Attachment) dan `Line` (Attachment Monitoring) ditambahkan otomatis ke sheet pada sinkron berikutnya, dan terisi dari database.
+
+## Cara kerja sinkronisasi sheet
+- Aplikasi → sheet: setiap tambah/ubah/hapus langsung dikirim. Sheet → aplikasi: tiap sel diedit dan tiap 1 menit; aplikasi memuat ulang tiap 60 detik atau lewat tombol **Sync Google Sheet**.
+- Dua kolom tersembunyi `_id` dan `_updated` di tiap sheet **jangan dihapus atau diubah**.
+- Bila baris yang sama diubah di dua tempat sebelum sempat sinkron, versi database (aplikasi) menang.
+- Bila lebih dari 50% baris (minimal 5) hilang dari sheet sekaligus, penghapusan diabaikan dan baris dipulihkan.
+- Sinkron pertama menggabungkan isi sheet dan database. Pastikan salah satunya kosong supaya tidak ada baris ganda.
 
 ## Jalankan lokal (opsional)
 ```bash
@@ -82,9 +97,7 @@ npx vercel dev
 ```
 
 ## Catatan keamanan
-
-- `service_role` key hanya dipakai di `api/` (server). RLS aktif tanpa policy, jadi anon key tidak bisa akses tabel.
-- Endpoint `/api/sync` dan Web App Apps Script dilindungi `SYNC_SECRET`. Jangan bagikan nilainya.
-- **Aplikasi belum memakai login**: siapa pun yang membuka URL Vercel bisa membaca dan mengubah data.
-  Aktifkan Vercel Deployment Protection, atau tambahkan Supabase Auth.
-- Tombol reset (↺) **menghapus semua data** di database lalu mengisi data contoh.
+- `service_role` key hanya di `api/` (server). RLS aktif tanpa policy, jadi anon key tidak bisa mengakses tabel.
+- Jangan membagikan `AUTH_SECRET` dan `SYNC_SECRET`. Mengganti `AUTH_SECRET` membuat semua user harus login ulang.
+- Gunakan HTTPS (otomatis di Vercel). Cookie sesi bertanda `Secure` saat diakses lewat HTTPS.
+- Tombol reset (↺, hanya admin) **menghapus semua data** lalu mengisi data contoh.

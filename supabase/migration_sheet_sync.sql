@@ -12,3 +12,7 @@ begin
   end if;
   return new;
 end $$;
+
+-- Izin untuk API server (service_role)
+grant usage on schema public to service_role;
+grant select, insert, update, delete on table public.monitoring_rows to service_role;

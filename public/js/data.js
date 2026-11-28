@@ -1,4 +1,8 @@
 // Skema 5 sheet + data contoh awal (dipakai tombol "Muat Data Contoh")
+// Pilihan tetap (dipakai form, tampilan, dan harus sama dengan api/_status.js)
+const ATTACHMENT_STATUSES = ['Waiting Approval', 'In Progress', 'Done'];
+const MODULE_OPTIONS = ['Part', 'Lining', 'Hood', 'Front', 'Backsleeve', 'Join', 'Assembly'];
+
 // 1. SCHEMA DEFINITION FOR ALL 5 SHEETS
         const SHEET_CONFIG = {
             '3d_attachment': {
@@ -7,13 +11,14 @@
                 subtitle: 'Daftar permintaan pembuatan & pencetakan 3D Attachment per Line produksi',
                 icon: 'box',
                 color: 'purple',
-                columns: ['No', 'Line', 'Request By', 'Jenis Attachment', 'Qty'],
+                columns: ['No', 'Line', 'Request By', 'Jenis Attachment', 'Qty', 'Status'],
                 fields: [
                     { key: 'No', label: 'No', type: 'number', required: true },
                     { key: 'Line', label: 'Line', type: 'line', required: true },
                     { key: 'Request By', label: 'Request By (IE / SPV)', type: 'text', required: true },
                     { key: 'Jenis Attachment', label: 'Jenis Attachment', type: 'text', required: true },
-                    { key: 'Qty', label: 'Qty (Pcs)', type: 'number', required: true }
+                    { key: 'Qty', label: 'Qty (Pcs)', type: 'number', required: true },
+                    { key: 'Status', label: 'Status', type: 'select', options: ATTACHMENT_STATUSES, required: true }
                 ]
             },
             'attachment_monitoring': {
@@ -22,10 +27,11 @@
                 subtitle: 'Evaluasi pemasangan attachment di line: perbandingan Pre-layout vs Actual & Opini Teknisi',
                 icon: 'wrench',
                 color: 'cyan',
-                columns: ['No', 'Module', 'Nama OP', 'Proses', 'Foto', 'Standar', 'Pre-layout', 'Actual', 'Opini Technisi', 'REMARKS'],
+                columns: ['No', 'Line', 'Module', 'Nama OP', 'Proses', 'Foto', 'Standar', 'Pre-layout', 'Actual', 'Opini Technisi', 'REMARKS'],
                 fields: [
                     { key: 'No', label: 'No', type: 'number', required: true },
-                    { key: 'Module', label: 'Module / Line', type: 'text', required: true },
+                    { key: 'Line', label: 'Line', type: 'line', required: true },
+                    { key: 'Module', label: 'Module', type: 'select', options: MODULE_OPTIONS, required: true },
                     { key: 'Nama OP', label: 'Nama OP', type: 'text', required: true },
                     { key: 'Proses', label: 'Proses', type: 'text', required: true },
                     { key: 'Foto', label: 'URL / Label Foto', type: 'text', required: false },
@@ -105,19 +111,19 @@
         // 2. REALISTIC INITIAL SAMPLE DATA (HOGA B GARMENT MANUFACTURING)
         const DEFAULT_DATA = {
             '3d_attachment': [
-                { 'No': 1, 'Line': 'B12', 'Request By': 'Rizky (IE)', 'Jenis Attachment': 'Folder Hemming Bottom 1/2" Swing', 'Qty': 4 },
-                { 'No': 2, 'Line': 'B18', 'Request By': 'Deni (Mekanik)', 'Jenis Attachment': 'Guide Zipper Concealed Left/Right', 'Qty': 6 },
-                { 'No': 3, 'Line': 'B23', 'Request By': 'Sari (SPV B23)', 'Jenis Attachment': 'Binder Necktape 3/8" Double Fold', 'Qty': 3 },
-                { 'No': 4, 'Line': 'B32', 'Request By': 'Hendra (IE)', 'Jenis Attachment': 'Stopper Pocket Welt Template', 'Qty': 5 },
-                { 'No': 5, 'Line': 'B08', 'Request By': 'Nadia (IE)', 'Jenis Attachment': 'Gauge Presser Foot Topstitch Collar', 'Qty': 4 },
-                { 'No': 6, 'Line': 'B15', 'Request By': 'Agus (SPV B15)', 'Jenis Attachment': 'Elastic Metering Guide Waistband', 'Qty': 2 }
+                { 'No': 1, 'Line': 'B12', 'Request By': 'Rizky (IE)', 'Jenis Attachment': 'Folder Hemming Bottom 1/2" Swing', 'Qty': 4, 'Status': 'Done' },
+                { 'No': 2, 'Line': 'B18', 'Request By': 'Deni (Mekanik)', 'Jenis Attachment': 'Guide Zipper Concealed Left/Right', 'Qty': 6, 'Status': 'In Progress' },
+                { 'No': 3, 'Line': 'B23', 'Request By': 'Sari (SPV B23)', 'Jenis Attachment': 'Binder Necktape 3/8" Double Fold', 'Qty': 3, 'Status': 'Waiting Approval' },
+                { 'No': 4, 'Line': 'B32', 'Request By': 'Hendra (IE)', 'Jenis Attachment': 'Stopper Pocket Welt Template', 'Qty': 5, 'Status': 'Waiting Approval' },
+                { 'No': 5, 'Line': 'B08', 'Request By': 'Nadia (IE)', 'Jenis Attachment': 'Gauge Presser Foot Topstitch Collar', 'Qty': 4, 'Status': 'In Progress' },
+                { 'No': 6, 'Line': 'B15', 'Request By': 'Agus (SPV B15)', 'Jenis Attachment': 'Elastic Metering Guide Waistband', 'Qty': 2, 'Status': 'Done' }
             ],
             'attachment_monitoring': [
-                { 'No': 1, 'Module': 'B12 - Mod 03', 'Nama OP': 'Siti Aminah', 'Proses': 'Hemming Bottom', 'Foto': 'https://placehold.co/600x400/1e293b/38bdf8?text=3D+Folder+Hemming+B12', 'Standar': '85 pcs/jam', 'Pre-layout': '62 pcs/jam', 'Actual': '88 pcs/jam', 'Opini Technisi': 'OK / Approved', 'REMARKS': 'Hasil lipatan rata, efisiensi naik +41%' },
-                { 'No': 2, 'Module': 'B18 - Mod 05', 'Nama OP': 'Rina Marlina', 'Proses': 'Zipper Attach', 'Foto': 'https://placehold.co/600x400/1e293b/34d399?text=Zipper+Guide+B18', 'Standar': '60 pcs/jam', 'Pre-layout': '44 pcs/jam', 'Actual': '61 pcs/jam', 'Opini Technisi': 'OK / Approved', 'REMARKS': 'Posisi gigi zipper presisi tanpa puckering' },
-                { 'No': 3, 'Module': 'B23 - Mod 02', 'Nama OP': 'Dewi Sartika', 'Proses': 'Collar Attach', 'Foto': 'https://placehold.co/600x400/1e293b/fbbf24?text=Binder+Collar+B23', 'Standar': '75 pcs/jam', 'Pre-layout': '55 pcs/jam', 'Actual': '68 pcs/jam', 'Opini Technisi': 'Perlu Adjustment', 'REMARKS': 'Tegangan feed dog perlu dikurangi 10%' },
-                { 'No': 4, 'Module': 'B32 - Mod 04', 'Nama OP': 'Yuniarti', 'Proses': 'Welt Pocket', 'Foto': 'https://placehold.co/600x400/1e293b/a78bfa?text=Pocket+Template+B32', 'Standar': '50 pcs/jam', 'Pre-layout': '36 pcs/jam', 'Actual': '52 pcs/jam', 'Opini Technisi': 'OK / Approved', 'REMARKS': 'Template 3D mempercepat marking sudut' },
-                { 'No': 5, 'Module': 'B08 - Mod 01', 'Nama OP': 'Lilis Suryani', 'Proses': 'Topstitch Shoulder', 'Foto': 'https://placehold.co/600x400/1e293b/f43f5e?text=Gauge+Foot+B08', 'Standar': '95 pcs/jam', 'Pre-layout': '78 pcs/jam', 'Actual': '84 pcs/jam', 'Opini Technisi': 'Modifikasi Guide', 'REMARKS': 'Revisi lebar bibir guide 1mm untuk kain fleece' }
+                { 'No': 1, 'Line': 'B12', 'Module': 'Hood', 'Nama OP': 'Siti Aminah', 'Proses': 'Hemming Bottom', 'Foto': 'https://placehold.co/600x400/1e293b/38bdf8?text=3D+Folder+Hemming+B12', 'Standar': '85 pcs/jam', 'Pre-layout': '62 pcs/jam', 'Actual': '88 pcs/jam', 'Opini Technisi': 'OK / Approved', 'REMARKS': 'Hasil lipatan rata, efisiensi naik +41%' },
+                { 'No': 2, 'Line': 'B18', 'Module': 'Join', 'Nama OP': 'Rina Marlina', 'Proses': 'Zipper Attach', 'Foto': 'https://placehold.co/600x400/1e293b/34d399?text=Zipper+Guide+B18', 'Standar': '60 pcs/jam', 'Pre-layout': '44 pcs/jam', 'Actual': '61 pcs/jam', 'Opini Technisi': 'OK / Approved', 'REMARKS': 'Posisi gigi zipper presisi tanpa puckering' },
+                { 'No': 3, 'Line': 'B23', 'Module': 'Front', 'Nama OP': 'Dewi Sartika', 'Proses': 'Collar Attach', 'Foto': 'https://placehold.co/600x400/1e293b/fbbf24?text=Binder+Collar+B23', 'Standar': '75 pcs/jam', 'Pre-layout': '55 pcs/jam', 'Actual': '68 pcs/jam', 'Opini Technisi': 'Perlu Adjustment', 'REMARKS': 'Tegangan feed dog perlu dikurangi 10%' },
+                { 'No': 4, 'Line': 'B32', 'Module': 'Assembly', 'Nama OP': 'Yuniarti', 'Proses': 'Welt Pocket', 'Foto': 'https://placehold.co/600x400/1e293b/a78bfa?text=Pocket+Template+B32', 'Standar': '50 pcs/jam', 'Pre-layout': '36 pcs/jam', 'Actual': '52 pcs/jam', 'Opini Technisi': 'OK / Approved', 'REMARKS': 'Template 3D mempercepat marking sudut' },
+                { 'No': 5, 'Line': 'B08', 'Module': 'Backsleeve', 'Nama OP': 'Lilis Suryani', 'Proses': 'Topstitch Shoulder', 'Foto': 'https://placehold.co/600x400/1e293b/f43f5e?text=Gauge+Foot+B08', 'Standar': '95 pcs/jam', 'Pre-layout': '78 pcs/jam', 'Actual': '84 pcs/jam', 'Opini Technisi': 'Modifikasi Guide', 'REMARKS': 'Revisi lebar bibir guide 1mm untuk kain fleece' }
             ],
             'balance_hangtag': [
                 { 'No.': 1, 'Line': 'B12', 'Buyer': 'UNIQLO', 'Style': 'UQ-465210 AIRism Tee', 'File Number': 'FN-26-0812', 'PO#': 'PO-884120', 'Order QTY': 4500, 'Prod QTY': 4550, 'Delivery Date': '2026-12-02', 'QTY Per Delivery Date': 4500, 'Total Output': 4120, 'Balance': 380, 'Estimasi Finish': '2026-11-29', 'Remarks': 'On Track - Overtime 1 jam/hari' },
