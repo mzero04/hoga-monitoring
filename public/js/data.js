@@ -88,7 +88,7 @@ const MODULE_OPTIONS = ['Part', 'Lining', 'Hood', 'Front', 'Backsleeve', 'Join',
             },
             'defect_monitoring': {
                 sheetName: 'Defect Monitoring',
-                title: 'Defect Monitoring (QC In-Line)',
+                title: 'Defect Monitoring',
                 subtitle: 'Catatan temuan defect harian per Line, Style, Operator & Proses untuk tindakan preventif',
                 icon: 'alert-triangle',
                 color: 'rose',
