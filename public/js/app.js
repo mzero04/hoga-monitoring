@@ -419,7 +419,7 @@ function renderOverviewDashboard() {
     } else {
         hangtagBarsEl.innerHTML = rowsHangtag.map(r => {
             const order = Number(r['Order QTY']) || 1;
-            const output = Number(r['Total Output']) || 0;
+            const output = Number(r['Prod QTY']) || 0;
             const balance = Number(r['Balance']) || 0;
             const pct = Math.min(100, Math.round((output / order) * 100));
             const isShortage = String(r['Remarks']).toLowerCase().includes('shortage');
@@ -447,7 +447,7 @@ function renderOverviewDashboard() {
                         <div class="${barColor} h-2 rounded-full transition-all duration-500" style="width: ${pct}%"></div>
                     </div>
                     <div class="flex items-center justify-between mt-1.5 text-[11px] text-slate-500">
-                        <span>Output: <strong class="text-slate-700">${output.toLocaleString('id-ID')}</strong> / ${order.toLocaleString('id-ID')} pcs</span>
+                        <span>Prod: <strong class="text-slate-700">${output.toLocaleString('id-ID')}</strong> / ${order.toLocaleString('id-ID')} pcs</span>
                         <span>Sisa Balance: <strong class="${balance > 0 ? 'text-amber-700' : 'text-emerald-700'}">${balance.toLocaleString('id-ID')} pcs</strong> (Del: ${escapeHtml(r['Delivery Date'])})</span>
                     </div>
                 </div>
@@ -800,20 +800,20 @@ function openRowModal(editIndex) {
     if (firstInput) setTimeout(() => firstInput.focus(), 50);
 }
 
-// Auto-calc Balance = Order QTY - Total Output (Balance Hangtag form only; still editable)
+// Auto-calc Balance = Order QTY - Prod QTY (Balance Hangtag form only; still editable)
 function bindAutoBalance() {
     if (currentTab !== 'balance_hangtag') return;
     const form = document.getElementById('row-form');
     const orderEl = form.querySelector('[name="Order QTY"]');
-    const outEl = form.querySelector('[name="Total Output"]');
+    const prodEl = form.querySelector('[name="Prod QTY"]');
     const balEl = form.querySelector('[name="Balance"]');
-    if (!orderEl || !outEl || !balEl) return;
+    if (!orderEl || !prodEl || !balEl) return;
     const recalc = () => {
-        const bal = Math.max(0, (Number(orderEl.value) || 0) - (Number(outEl.value) || 0));
+        const bal = Math.max(0, (Number(orderEl.value) || 0) - (Number(prodEl.value) || 0));
         balEl.value = bal;
     };
     orderEl.addEventListener('input', recalc);
-    outEl.addEventListener('input', recalc);
+    prodEl.addEventListener('input', recalc);
 }
 
 function closeRowModal() {
