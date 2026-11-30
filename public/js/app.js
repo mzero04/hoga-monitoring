@@ -418,8 +418,8 @@ function renderOverviewDashboard() {
         hangtagBarsEl.innerHTML = `<p class="text-xs text-slate-400 py-6 text-center">Tidak ada data Balance Hangtag untuk filter ini.</p>`;
     } else {
         hangtagBarsEl.innerHTML = rowsHangtag.map(r => {
-            const order = Number(r['Prod QTY']) || 1;      // total target (sebelumnya Order QTY)
-            const output = Number(r['Total Output']) || 0; // sudah selesai (sebelumnya Prod QTY)
+            const order = Number(r['QTY Per Delivery Date']) || 1;  // target
+            const output = Number(r['Total Output']) || 0;          // sudah selesai
             const balance = Number(r['Balance']) || 0;
             const pct = Math.min(100, Math.round((output / order) * 100));
             const isShortage = String(r['Remarks']).toLowerCase().includes('shortage');
@@ -800,19 +800,19 @@ function openRowModal(editIndex) {
     if (firstInput) setTimeout(() => firstInput.focus(), 50);
 }
 
-// Auto-calc Balance = Prod QTY - Total Output ...
+// Auto-calc Balance = QTY Per Delivery Date - Total Output ...
 function bindAutoBalance() {
     if (currentTab !== 'balance_hangtag') return;
     const form = document.getElementById('row-form');
-    const prodEl = form.querySelector('[name="Prod QTY"]');
+    const qtyEl = form.querySelector('[name="QTY Per Delivery Date"]');
     const outEl = form.querySelector('[name="Total Output"]');
     const balEl = form.querySelector('[name="Balance"]');
-    if (!prodEl || !outEl || !balEl) return;
+    if (!qtyEl || !outEl || !balEl) return;
     const recalc = () => {
-        const bal = Math.max(0, (Number(prodEl.value) || 0) - (Number(outEl.value) || 0));
+        const bal = Math.max(0, (Number(qtyEl.value) || 0) - (Number(outEl.value) || 0));
         balEl.value = bal;
     };
-    prodEl.addEventListener('input', recalc);
+    qtyEl.addEventListener('input', recalc);
     outEl.addEventListener('input', recalc);
 }
 
