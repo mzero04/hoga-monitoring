@@ -447,8 +447,8 @@ function renderOverviewDashboard() {
                         <div class="${barColor} h-2 rounded-full transition-all duration-500" style="width: ${pct}%"></div>
                     </div>
                     <div class="flex items-center justify-between mt-1.5 text-[11px] text-slate-500">
-                        <span>Prod: <strong class="text-slate-700">${output.toLocaleString('id-ID')}</strong> / ${order.toLocaleString('id-ID')} pcs</span>
-                        <span>Sisa Balance: <strong class="${balance > 0 ? 'text-amber-700' : 'text-emerald-700'}">${balance.toLocaleString('id-ID')} pcs</strong> (Del: ${escapeHtml(r['Delivery Date'])})</span>
+                        <span>Output Sewing: <strong class="text-slate-700">${output.toLocaleString('id-ID')}</strong> / ${order.toLocaleString('id-ID')} pcs</span>
+                        <span>Sisa Balance: <strong class="${balance > 0 ? 'text-amber-700' : 'text-emerald-700'}">${balance.toLocaleString('id-ID')} pcs</strong> (CRD/HOD: ${escapeHtml(r['Delivery Date'])})</span>
                     </div>
                 </div>
             `;
