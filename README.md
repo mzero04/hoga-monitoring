@@ -32,7 +32,7 @@ dengan **login (admin menambah user)** dan **sinkronisasi dua arah ke Google She
 ## Fitur
 
 **Login & user**
-- Semua halaman data dan API wajib login. Sesi 7 hari (cookie HttpOnly), password disimpan sebagai hash (scrypt).
+- Semua halaman data dan API wajib login. Sesi diatur di server (`api/_auth.js`): keluar otomatis setelah 30 menit tanpa aktivitas dan maksimal 24 jam sejak login (cookie HttpOnly), password disimpan sebagai hash (scrypt).
 - **Admin** bisa: tambah user, reset password, jadikan admin/user biasa, nonaktifkan, hapus (menu **Kelola User** di sidebar), dan memakai tombol reset data contoh.
 - **User biasa** bisa: melihat, menambah, mengubah, menghapus data, dan mengubah status 3D Attachment. Tidak bisa mengelola user atau reset data.
 - Setiap user bisa mengganti password sendiri (ikon kunci). Password yang direset admin atau diganti langsung membuat sesi lama keluar.
@@ -42,6 +42,15 @@ dengan **login (admin menambah user)** dan **sinkronisasi dua arah ke Google She
 - Tiap baris punya tombol **Waiting Approval / In Progress / Done**. Baris baru otomatis *Waiting Approval*.
 - Setiap perubahan tercatat (dari status apa, ke apa, oleh siapa, kapan). Lihat lewat ikon jam di kolom Aksi.
 - Kolom `Status` ikut tersinkron ke Google Sheet. Mengubah sel Status di sheet juga tercatat (oleh "Google Sheet").
+
+**Nomor otomatis & halaman**
+- Kolom **No / No.** diisi otomatis oleh server (berurutan 1..n per sheet), tidak bisa diisi atau diubah user (di aplikasi maupun di Google Sheet), dan dirapikan lagi setiap ada baris yang dihapus. Data lama dirapikan dengan `supabase/migration_nomor_otomatis.sql` (sekali jalan).
+- Tabel dibagi per halaman (10 / 25 / 50 / 100 baris, pilihan diingat per browser). Export CSV tetap mengekspor semua data yang terfilter.
+
+**Filter tanggal (semua halaman)**
+- Setiap sheet punya kolom **Tanggal** (baris baru otomatis berisi hari ini). Filter di header (Hari Ini / 7 Hari / 30 Hari / Bulan Ini / Pilih Sendiri) berlaku di dashboard, semua tabel, dan Export CSV.
+- Kolom yang difilter diatur lewat `dateField` di tiap sheet pada `public/js/data.js` (misalnya ganti ke `'Delivery Date'` untuk Balance Hangtag).
+- Baris lama tanpa tanggal: jalankan `supabase/migration_tanggal.sql` sekali. Kolom `Tanggal` ditambahkan otomatis ke Google Sheet pada sinkron berikutnya (deploy ulang Code.gs).
 
 **Attachment Monitoring**
 - Kolom baru **Line** (B01–B32) dan **Module** berupa pilihan: Part, Lining, Hood, Front, Backsleeve, Join, Assembly.

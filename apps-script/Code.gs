@@ -15,19 +15,19 @@
 const SHEETS = {
   '3d_attachment': {
     name: '3D Attachment',
-    columns: ['No', 'Line', 'Request By', 'Jenis Attachment', 'Qty', 'Status']
+    columns: ['No', 'Tanggal', 'Line', 'Request By', 'Jenis Attachment', 'Qty', 'Status']
   },
   'attachment_monitoring': {
     name: 'Attachment Monitoring',
-    columns: ['No', 'Line', 'Module', 'Nama OP', 'Proses', 'Foto', 'Standar', 'Pre-layout', 'Actual', 'Opini Technisi', 'REMARKS']
+    columns: ['No', 'Tanggal', 'Line', 'Module', 'Nama OP', 'Proses', 'Foto', 'Standar', 'Pre-layout', 'Actual', 'Opini Technisi', 'REMARKS']
   },
   'balance_hangtag': {
     name: 'Balance Hangtag',
-    columns: ['No.', 'Line', 'Buyer', 'Style', 'File Number', 'PO#', 'Order QTY', 'Prod QTY', 'Delivery Date', 'QTY Per Delivery Date', 'Total Output', 'Balance', 'Estimasi Finish', 'Remarks']
+    columns: ['No.', 'Tanggal', 'Line', 'Buyer', 'Style', 'File Number', 'PO#', 'Order QTY', 'Prod QTY', 'Delivery Date', 'QTY Per Delivery Date', 'Total Output', 'Balance', 'Estimasi Finish', 'Remarks']
   },
   'line_balancing': {
     name: 'Line Balancing Monitoring',
-    columns: ['No', 'Line', 'Style', 'Module', 'NIK', 'Nama', 'Process', 'Output Module', 'Issue', 'Corrective Action']
+    columns: ['No', 'Tanggal', 'Line', 'Style', 'Module', 'NIK', 'Nama', 'Process', 'Output Module', 'Issue', 'Corrective Action']
   },
   'defect_monitoring': {
     name: 'Defect Monitoring',
@@ -49,12 +49,12 @@ function doPost(e) {
   } catch (err) {
     return json_({ status: 'error', message: 'Payload tidak valid' });
   }
-  const secret = PropertiesService.getScriptProperties().getProperty('SYNC_SECRET');
-  if (!secret || payload.secret !== secret) {
-    return json_({ status: 'error', message: 'Unauthorized' });
-  }
-
   try {
+    const secret = PropertiesService.getScriptProperties().getProperty('SYNC_SECRET');
+    if (!secret || payload.secret !== secret) {
+      return json_({ status: 'error', message: 'Unauthorized' });
+    }
+
     if (payload.action === 'ping') {
       return json_({ status: 'success' });
     }
@@ -73,14 +73,35 @@ function doPost(e) {
     }
     return json_({ status: 'error', message: 'Action tidak dikenal: ' + payload.action });
   } catch (err) {
+    // Tercatat lengkap di Executions > klik baris > log, dan pesannya dikirim balik ke aplikasi
+    console.error('doPost gagal (' + (payload && payload.action) + '): ' + (err && err.stack ? err.stack : err));
     return json_({ status: 'error', message: String(err && err.message ? err.message : err) });
   }
 }
 
+// ID spreadsheet dari Script Property. Toleran: boleh berupa URL lengkap, boleh memakai tanda kutip/spasi.
+function spreadsheetId_() {
+  let id = String(PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID') || '')
+    .trim().replace(/^["']+|["']+$/g, '').trim();
+  const m = id.match(/\/d\/([a-zA-Z0-9_-]+)/); // user menempelkan URL lengkap
+  if (m) id = m[1];
+  return id;
+}
+
 // Spreadsheet target: pakai Script Property SPREADSHEET_ID bila ada, kalau tidak pakai spreadsheet tempat script terpasang.
 function ss_() {
-  const id = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
-  const ss = id ? SpreadsheetApp.openById(id.trim()) : SpreadsheetApp.getActiveSpreadsheet();
+  const id = spreadsheetId_();
+  let ss = null;
+  if (id) {
+    try {
+      ss = SpreadsheetApp.openById(id);
+    } catch (e) {
+      throw new Error('SPREADSHEET_ID tidak valid atau tidak bisa diakses: "' + id + '" (' + id.length + ' karakter; ID sheet biasanya 44 karakter). ' +
+        'Salin ulang dari URL sheet, yaitu bagian di antara /d/ dan /edit, lalu tempel (jangan diketik ulang). Pesan Google: ' + (e && e.message ? e.message : e));
+    }
+  } else {
+    ss = SpreadsheetApp.getActiveSpreadsheet();
+  }
   if (!ss) {
     throw new Error('Spreadsheet tidak ditemukan. Isi Script Property SPREADSHEET_ID dengan ID Google Sheet Anda.');
   }
@@ -124,6 +145,53 @@ function scheduledSync() {
   } catch (err) {
     console.error(err);
   }
+}
+
+// Diagnosa langkah demi langkah. Jalankan dari editor (pilih debugSync > Run), lalu baca "Execution log".
+// Menunjukkan langkah mana yang gagal beserta pesan aslinya dari Google. Tidak perlu deploy ulang.
+function debugSync() {
+  function step(name, fn) {
+    const t = Date.now();
+    try {
+      const r = fn();
+      console.log('OK     ' + name + ' (' + (Date.now() - t) + ' ms)' + (typeof r === 'string' ? ' -> ' + r : ''));
+      return r;
+    } catch (e) {
+      console.error('GAGAL  di langkah "' + name + '" (' + (Date.now() - t) + ' ms): ' + (e && e.message ? e.message : e));
+      throw e;
+    }
+  }
+  const p = PropertiesService.getScriptProperties();
+  const endpoint = p.getProperty('SYNC_ENDPOINT');
+  step('1. Script Properties', function () {
+    return ['SYNC_ENDPOINT', 'SYNC_SECRET', 'SPREADSHEET_ID'].map(function (k) {
+      return k + '=' + (p.getProperty(k) ? 'terisi' : 'KOSONG');
+    }).join(', ');
+  });
+  const ss = step('2. Buka spreadsheet', function () { return ss_(); });
+  step('2b. Nama spreadsheet', function () { return ss.getName(); });
+  Object.keys(SHEETS).forEach(function (key) {
+    const name = SHEETS[key].name;
+    const info = step('3. Siapkan sheet "' + name + '"', function () { return getSheetInfo_(key); });
+    step('4. Baca baris "' + name + '"', function () { return readRows_(info.sh, info.headers).rows.length + ' baris'; });
+  });
+  step('5. Kunci script (LockService)', function () {
+    const lock = LockService.getScriptLock();
+    const got = lock.tryLock(5000);
+    if (got) lock.releaseLock();
+    return got ? 'didapat' : 'TIDAK DIDAPAT (dipegang proses lain)';
+  });
+  step('6. Hubungi server Vercel', function () {
+    if (!endpoint) throw new Error('SYNC_ENDPOINT kosong');
+    const res = UrlFetchApp.fetch(endpoint, {
+      method: 'post',
+      contentType: 'application/json',
+      payload: JSON.stringify({ secret: 'selftest', sheets: {} }),
+      muteHttpExceptions: true
+    });
+    return 'HTTP ' + res.getResponseCode() + ' (sehat bila 401)';
+  });
+  console.log('SEMUA LANGKAH SELESAI');
 }
 
 function onOpen() {
@@ -232,7 +300,7 @@ function applyInstructions_(key, ins, info) {
     let j = i;
     while (j + 1 < wb.length && wb[j + 1].ref === wb[j].ref + 1) j++;
     const values = wb.slice(i, j + 1).map(function (w) { return rowToArray_(headers, w.row); });
-    sh.getRange(wb[i].ref, 1, values.length, headers.length).setValues(values);
+    writeValues_(sh.getRange(wb[i].ref, 1, values.length, headers.length), values);
     i = j + 1;
   }
 
@@ -252,7 +320,7 @@ function applyInstructions_(key, ins, info) {
   if (append.length) {
     const start = Math.max(sh.getLastRow(), 1) + 1;
     const values = append.map(function (row) { return rowToArray_(headers, row); });
-    sh.getRange(start, 1, values.length, headers.length).setValues(values);
+    writeValues_(sh.getRange(start, 1, values.length, headers.length), values);
   }
 }
 
@@ -358,8 +426,35 @@ function rowToArray_(headers, row) {
   });
 }
 
+// Sheet sering punya dropdown validasi dengan mode "Tolak input" (mis. Line: B1..B32, sedangkan aplikasi memakai B01).
+// setValues akan melempar error "violates the data validation rules". Ubah aturan jadi "tampilkan peringatan"
+// (dropdown tetap ada) sebelum menulis, supaya sinkronisasi tidak diblokir.
+function relaxValidation_(range) {
+  try {
+    const rules = range.getDataValidations();
+    let changed = false;
+    const relaxed = rules.map(function (row) {
+      return row.map(function (rule) {
+        if (rule && !rule.getAllowInvalid()) {
+          changed = true;
+          return rule.copy().setAllowInvalid(true).build();
+        }
+        return rule;
+      });
+    });
+    if (changed) range.setDataValidations(relaxed);
+  } catch (err) {
+    console.log('Validasi data tidak diubah: ' + (err && err.message ? err.message : err));
+  }
+}
+
+function writeValues_(range, values) {
+  relaxValidation_(range);
+  range.setValues(values);
+}
+
 function writeRow_(sh, headers, rowNum, row) {
-  sh.getRange(rowNum, 1, 1, headers.length).setValues([rowToArray_(headers, row)]);
+  writeValues_(sh.getRange(rowNum, 1, 1, headers.length), [rowToArray_(headers, row)]);
 }
 
 function removeRows_(sh, headers, startRow, count) {

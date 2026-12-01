@@ -8,7 +8,12 @@ const { getClient, sendError } = require('./_supabase');
 const scrypt = promisify(crypto.scrypt);
 
 const COOKIE = 'hoga_session';
-const TTL_SEC = 7 * 24 * 3600; // sesi berlaku 7 hari
+// ---- Pengaturan sesi (diatur di server) ----
+const IDLE_MINUTES = 30;      // keluar otomatis bila tidak ada aktivitas selama ini
+const MAX_HOURS = 24;         // batas mutlak sejak login, walau terus aktif (isi 0 = tanpa batas)
+const TTL_SEC = IDLE_MINUTES * 60;
+const MAX_MS = MAX_HOURS * 3600 * 1000;
+const RENEW_AFTER_MS = 60 * 1000; // perpanjang paling sering sekali per menit
 const USERNAME_RE = /^[a-z0-9._@-]{3,50}$/; // huruf kecil, angka, . _ @ - (boleh berupa email)
 const MIN_PASSWORD = 8;
 const ROLES = ['admin', 'user'];
@@ -80,9 +85,9 @@ function validatePassword(pw) {
 
 /* ---------- Token & cookie ---------- */
 
-function signToken(user) {
+function signToken(user, start) {
   const now = Date.now();
-  const body = Buffer.from(JSON.stringify({ id: user.id, iat: now, exp: now + TTL_SEC * 1000 })).toString('base64url');
+  const body = Buffer.from(JSON.stringify({ id: user.id, iat: now, st: start || now, exp: now + TTL_SEC * 1000 })).toString('base64url');
   const mac = crypto.createHmac('sha256', getSecret()).update(body).digest('base64url');
   return `${body}.${mac}`;
 }
@@ -97,6 +102,7 @@ function readToken(token) {
   try {
     const p = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
     if (!p || !p.id || !p.exp || p.exp < Date.now()) return null;
+    if (MAX_MS && Date.now() - (p.st || p.iat) > MAX_MS) return null; // melewati batas mutlak
     return p;
   } catch (e) {
     return null;
@@ -117,8 +123,8 @@ function isHttps(req) {
   return String((req.headers && req.headers['x-forwarded-proto']) || '').split(',')[0].trim() === 'https';
 }
 
-function setSessionCookie(req, res, user) {
-  const parts = [`${COOKIE}=${signToken(user)}`, 'Path=/', 'HttpOnly', 'SameSite=Lax', `Max-Age=${TTL_SEC}`];
+function setSessionCookie(req, res, user, start) {
+  const parts = [`${COOKIE}=${signToken(user, start)}`, 'Path=/', 'HttpOnly', 'SameSite=Lax', `Max-Age=${TTL_SEC}`];
   if (isHttps(req)) parts.push('Secure');
   res.setHeader('Set-Cookie', parts.join('; '));
 }
@@ -158,6 +164,10 @@ async function requireUser(req, res, opts = {}) {
       sendError(res, 403, 'Hanya admin yang boleh melakukan ini.');
       return null;
     }
+    // Sesi bergulir: diperpanjang hanya oleh aktivitas user. Refresh latar belakang (header x-background) tidak dihitung.
+    const background = String((req.headers && req.headers['x-background']) || '') === '1';
+    const p = readToken(parseCookies(req)[COOKIE]);
+    if (p && !background && Date.now() - p.iat > RENEW_AFTER_MS) setSessionCookie(req, res, user, p.st || p.iat);
     return user;
   } catch (e) {
     console.error(e);

@@ -4,6 +4,11 @@ const SIDEBAR_STATE_KEY = 'hoga_b_sidebar_collapsed_v1';
 let appData = {};
 let currentTab = 'overview';
 let selectedLine = 'ALL';
+let pageSize = 25;
+let currentPage = 1;
+try { const ps = Number(localStorage.getItem('hoga_page_size')); if ([10, 25, 50, 100].includes(ps)) pageSize = ps; } catch (e) { /* abaikan */ }
+let dateFrom = '';   // 'YYYY-MM-DD' atau kosong
+let dateTo = '';
 let searchQuery = '';
 let sheetSyncEnabled = false;
 
@@ -70,14 +75,16 @@ function toggleSidebar(forceMobileState) {
 
 // ---- API helper (Vercel serverless -> Supabase) ----
 async function api(path, options = {}) {
+    // background: true = refresh otomatis; tidak memperpanjang sesi di server
+    const { background, ...fetchOpts } = options;
     const res = await fetch(path, {
-        headers: { 'Content-Type': 'application/json' },
-        ...options
+        headers: { 'Content-Type': 'application/json', ...(background ? { 'X-Background': '1' } : {}) },
+        ...fetchOpts
     });
     let json = null;
     try { json = await res.json(); } catch (e) { /* non-JSON response */ }
     if (res.status === 401) {
-        if (!/^\/login/.test(location.pathname)) location.href = '/login';
+        if (!/^\/login/.test(location.pathname)) location.href = '/login?idle=1';
         throw new Error((json && json.message) || 'Sesi berakhir, silakan login kembali.');
     }
     if (!res.ok || !json || json.status !== 'success') {
@@ -95,7 +102,7 @@ async function loadAppData(silent, quiet) {
     const btnIcon = document.getElementById('refresh-icon');
     if (btnIcon && !quiet) btnIcon.classList.add('animate-spin');
     try {
-        const json = await api('/api/rows');
+        const json = await api('/api/rows', { background: !!quiet });
         Object.keys(SHEET_CONFIG).forEach(k => {
             appData[k] = Array.isArray(json.data[k]) ? json.data[k] : [];
         });
@@ -178,6 +185,7 @@ async function resetDemoData() {
 
 // 5. NAVIGATION & FILTERING
 function switchTab(tabId) {
+    if (tabId !== currentTab) currentPage = 1;
     currentTab = tabId;
 
     document.querySelectorAll('.tab-btn').forEach(btn => {
@@ -231,6 +239,11 @@ function quickAdd(sheetKey) {
 function handleFilterChange() {
     selectedLine = document.getElementById('line-filter').value;
     searchQuery = document.getElementById('search-input').value.trim().toLowerCase();
+    dateFrom = document.getElementById('date-from').value;
+    dateTo = document.getElementById('date-to').value;
+    if (dateFrom && dateTo && dateFrom > dateTo) { const t = dateFrom; dateFrom = dateTo; dateTo = t; } // tertukar -> dibalik
+    document.getElementById('clear-date-btn').classList.toggle('hidden', !(dateFrom || dateTo));
+    currentPage = 1;
 
     const clearBtn = document.getElementById('clear-search-btn');
     if (searchQuery.length > 0) {
@@ -240,6 +253,60 @@ function handleFilterChange() {
     }
 
     renderAll();
+}
+
+/* ---------------- Filter tanggal global ---------------- */
+
+function localDateStr(d) {
+    d = d || new Date();
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+
+function applyDatePreset() {
+    const preset = document.getElementById('date-preset').value;
+    const now = new Date();
+    const day = (offset) => localDateStr(new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset));
+    let from = '', to = '';
+    if (preset === 'today') { from = to = day(0); }
+    else if (preset === '7d') { from = day(6); to = day(0); }
+    else if (preset === '30d') { from = day(29); to = day(0); }
+    else if (preset === 'month') { from = localDateStr(new Date(now.getFullYear(), now.getMonth(), 1)); to = day(0); }
+    else if (preset === 'custom') { from = document.getElementById('date-from').value; to = document.getElementById('date-to').value; }
+    document.getElementById('date-from').value = from;
+    document.getElementById('date-to').value = to;
+    handleFilterChange();
+}
+
+function onDateInput() {
+    document.getElementById('date-preset').value = 'custom';
+    handleFilterChange();
+}
+
+function clearDateFilter() {
+    document.getElementById('date-preset').value = 'all';
+    document.getElementById('date-from').value = '';
+    document.getElementById('date-to').value = '';
+    handleFilterChange();
+}
+
+// Normalisasi nilai tanggal dari DB/sheet ke 'YYYY-MM-DD' ('' bila tidak terbaca)
+function normDate(v) {
+    const s = String(v === undefined || v === null ? '' : v).trim();
+    let m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) return m[1] + '-' + m[2] + '-' + m[3];
+    m = s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/); // dd/mm/yyyy
+    if (m) return m[3] + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0');
+    return '';
+}
+
+function matchesDateFilter(row, sheetKey) {
+    if (!dateFrom && !dateTo) return true;
+    const field = (SHEET_CONFIG[sheetKey] && SHEET_CONFIG[sheetKey].dateField) || 'Tanggal';
+    const d = normDate(row[field]);
+    if (!d) return false; // baris tanpa tanggal disembunyikan saat filter tanggal aktif
+    if (dateFrom && d < dateFrom) return false;
+    if (dateTo && d > dateTo) return false;
+    return true;
 }
 
 function clearSearch() {
@@ -267,7 +334,7 @@ function matchesSearchFilter(row) {
 
 function getFilteredRows(sheetKey) {
     const rows = appData[sheetKey] || [];
-    return rows.filter(row => matchesLineFilter(row, sheetKey) && matchesSearchFilter(row));
+    return rows.filter(row => matchesLineFilter(row, sheetKey) && matchesDateFilter(row, sheetKey) && matchesSearchFilter(row));
 }
 
 // 6. MAIN RENDER ORCHESTRATOR
@@ -418,8 +485,8 @@ function renderOverviewDashboard() {
         hangtagBarsEl.innerHTML = `<p class="text-xs text-slate-400 py-6 text-center">Tidak ada data Balance Hangtag untuk filter ini.</p>`;
     } else {
         hangtagBarsEl.innerHTML = rowsHangtag.map(r => {
-            const order = Number(r['QTY Per Delivery Date']) || 1;  // target
-            const output = Number(r['Total Output']) || 0;          // sudah selesai
+            const order = Number(r['Order QTY']) || 1;
+            const output = Number(r['Prod QTY']) || 0;
             const balance = Number(r['Balance']) || 0;
             const pct = Math.min(100, Math.round((output / order) * 100));
             const isShortage = String(r['Remarks']).toLowerCase().includes('shortage');
@@ -447,8 +514,8 @@ function renderOverviewDashboard() {
                         <div class="${barColor} h-2 rounded-full transition-all duration-500" style="width: ${pct}%"></div>
                     </div>
                     <div class="flex items-center justify-between mt-1.5 text-[11px] text-slate-500">
-                        <span>Output Sewing: <strong class="text-slate-700">${output.toLocaleString('id-ID')}</strong> / ${order.toLocaleString('id-ID')} pcs</span>
-                        <span>Sisa Balance: <strong class="${balance > 0 ? 'text-amber-700' : 'text-emerald-700'}">${balance.toLocaleString('id-ID')} pcs</strong> (CRD/HOD: ${escapeHtml(r['Delivery Date'])})</span>
+                        <span>Prod: <strong class="text-slate-700">${output.toLocaleString('id-ID')}</strong> / ${order.toLocaleString('id-ID')} pcs</span>
+                        <span>Sisa Balance: <strong class="${balance > 0 ? 'text-amber-700' : 'text-emerald-700'}">${balance.toLocaleString('id-ID')} pcs</strong> (Del: ${escapeHtml(r['Delivery Date'])})</span>
                     </div>
                 </div>
             `;
@@ -560,11 +627,18 @@ function renderSheetTable(sheetKey) {
     if (filteredRows.length === 0) {
         tbody.innerHTML = '';
         emptyState.classList.remove('hidden');
+        renderPagination(0);
         return;
     }
     emptyState.classList.add('hidden');
 
-    tbody.innerHTML = filteredRows.map((row) => {
+    const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
+    if (currentPage > totalPages) currentPage = totalPages;
+    if (currentPage < 1) currentPage = 1;
+    const pageRows = filteredRows.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+    renderPagination(filteredRows.length);
+
+    tbody.innerHTML = pageRows.map((row) => {
         const originalIndex = appData[sheetKey].indexOf(row);
 
         const cellsHtml = config.columns.map(col => {
@@ -595,6 +669,52 @@ function renderSheetTable(sheetKey) {
             </tr>
         `;
     }).join('');
+}
+
+/* ---------------- Pagination ---------------- */
+
+function renderPagination(total) {
+    const bar = document.getElementById('pagination-bar');
+    if (!bar) return;
+    if (!total) { bar.classList.add('hidden'); bar.classList.remove('flex'); return; }
+    bar.classList.remove('hidden'); bar.classList.add('flex');
+
+    const totalPages = Math.max(1, Math.ceil(total / pageSize));
+    const from = (currentPage - 1) * pageSize + 1;
+    const to = Math.min(total, currentPage * pageSize);
+    document.getElementById('page-info').textContent = `Menampilkan ${from}-${to} dari ${total} data`;
+    document.getElementById('page-size').value = String(pageSize);
+
+    // Nomor halaman: selalu 1 dan terakhir, plus 2 halaman di kiri/kanan halaman aktif
+    const pages = [];
+    for (let p = 1; p <= totalPages; p++) {
+        if (p === 1 || p === totalPages || Math.abs(p - currentPage) <= 2) pages.push(p);
+        else if (pages[pages.length - 1] !== '...') pages.push('...');
+    }
+    const btn = 'min-w-[28px] px-2 py-1 rounded-lg border text-xs font-semibold transition';
+    const navBtn = (label, target, disabled) =>
+        `<button ${disabled ? 'disabled' : `onclick="goToPage(${target})"`} class="${btn} bg-white border-slate-300 ${disabled ? 'text-slate-300 cursor-not-allowed' : 'text-slate-700 hover:bg-slate-100'}">${label}</button>`;
+    document.getElementById('page-buttons').innerHTML =
+        navBtn('&laquo; Sebelumnya', currentPage - 1, currentPage <= 1) +
+        pages.map(p => p === '...'
+            ? '<span class="px-1 text-slate-400">...</span>'
+            : `<button onclick="goToPage(${p})" class="${btn} ${p === currentPage ? 'bg-blue-600 border-blue-600 text-white' : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'}">${p}</button>`
+        ).join('') +
+        navBtn('Berikutnya &raquo;', currentPage + 1, currentPage >= totalPages);
+}
+
+function goToPage(p) {
+    currentPage = p;
+    renderAll();
+    const wrap = document.querySelector('.table-sticky-header');
+    if (wrap) wrap.scrollTop = 0;
+}
+
+function changePageSize() {
+    pageSize = Number(document.getElementById('page-size').value) || 25;
+    try { localStorage.setItem('hoga_page_size', String(pageSize)); } catch (e) { /* abaikan */ }
+    currentPage = 1;
+    renderAll();
 }
 
 function renderSheetQuickStats(sheetKey, rows) {
@@ -736,7 +856,7 @@ function openRowModal(editIndex) {
             defaultVal = nextNo;
         }
         if (!isEdit && field.type === 'date') {
-            defaultVal = new Date().toISOString().split('T')[0];
+            defaultVal = localDateStr(); // tanggal lokal (bukan UTC)
         }
 
         const reqAttr = field.required ? 'required' : '';
@@ -778,6 +898,17 @@ function openRowModal(editIndex) {
             `;
         }
 
+        if (field.key === 'No' || field.key === 'No.') {
+            return `
+                <div class="${wrapCls}">
+                    <label class="block text-xs font-bold text-slate-700 mb-1">${escapeHtml(field.label)} <span class="font-normal text-slate-400">(otomatis)</span></label>
+                    <input type="text" name="${escapeAttr(field.key)}" value="${escapeAttr(String(defaultVal))}" readonly tabindex="-1"
+                           title="Nomor diisi otomatis oleh sistem"
+                           class="w-full px-3 py-2 text-xs bg-slate-100 border border-slate-200 text-slate-500 rounded-lg cursor-not-allowed outline-none">
+                </div>
+            `;
+        }
+
         const numAttr = field.type === 'number' ? 'min="0" step="any"' : '';
         return `
             <div class="${wrapCls}">
@@ -800,20 +931,20 @@ function openRowModal(editIndex) {
     if (firstInput) setTimeout(() => firstInput.focus(), 50);
 }
 
-// Auto-calc Balance = QTY Per Delivery Date - Total Output ...
+// Auto-calc Balance = Order QTY - Prod QTY (Balance Hangtag form only; still editable)
 function bindAutoBalance() {
     if (currentTab !== 'balance_hangtag') return;
     const form = document.getElementById('row-form');
-    const qtyEl = form.querySelector('[name="QTY Per Delivery Date"]');
-    const outEl = form.querySelector('[name="Total Output"]');
+    const orderEl = form.querySelector('[name="Order QTY"]');
+    const prodEl = form.querySelector('[name="Prod QTY"]');
     const balEl = form.querySelector('[name="Balance"]');
-    if (!qtyEl || !outEl || !balEl) return;
+    if (!orderEl || !prodEl || !balEl) return;
     const recalc = () => {
-        const bal = Math.max(0, (Number(qtyEl.value) || 0) - (Number(outEl.value) || 0));
+        const bal = Math.max(0, (Number(orderEl.value) || 0) - (Number(prodEl.value) || 0));
         balEl.value = bal;
     };
-    qtyEl.addEventListener('input', recalc);
-    outEl.addEventListener('input', recalc);
+    orderEl.addEventListener('input', recalc);
+    prodEl.addEventListener('input', recalc);
 }
 
 function closeRowModal() {
@@ -896,6 +1027,7 @@ async function deleteRow(index) {
         renderAll();
         showToast('Baris data telah dihapus.');
         notifySheetResult(json.sheet);
+        loadAppData(true, true); // ambil nomor yang sudah dirapikan server
     } catch (e) {
         console.error(e);
         showToast('Gagal menghapus: ' + e.message);

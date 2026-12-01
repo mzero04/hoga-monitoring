@@ -3,6 +3,53 @@
 
 let currentUser = null;
 
+/* ---------------- Logout otomatis saat tidak ada aktivitas ---------------- */
+// Ubah angka ini untuk mengatur batas tidak aktif (menit). Isi 0 untuk mematikan fitur.
+const IDLE_LOGOUT_MINUTES = 30;
+const IDLE_KEY = 'hoga_last_active';
+
+function getLastActive() {
+    try { return Number(localStorage.getItem(IDLE_KEY)) || 0; } catch (e) { return 0; }
+}
+function markActive() {
+    try { localStorage.setItem(IDLE_KEY, String(Date.now())); } catch (e) { /* abaikan */ }
+}
+
+function startIdleWatch() {
+    if (!IDLE_LOGOUT_MINUTES) return;
+    const limit = IDLE_LOGOUT_MINUTES * 60 * 1000;
+    const last = getLastActive();
+    if (last && Date.now() - last > limit) { idleLogout(); return; } // tab dibuka lagi setelah lama
+    markActive();
+
+    let lastWrite = 0, lastBeat = Date.now();
+    const onActivity = () => {
+        const now = Date.now();
+        if (now - lastWrite < 5000) return; // batasi tulis storage tiap 5 detik
+        lastWrite = now;
+        markActive();
+        // Beri tahu server bahwa user masih aktif (memperpanjang sesi di server)
+        if (now - lastBeat > 5 * 60 * 1000) {
+            lastBeat = now;
+            api('/api/auth').catch(() => {});
+        }
+    };
+    ['mousemove', 'mousedown', 'keydown', 'scroll', 'touchstart', 'click'].forEach(ev =>
+        window.addEventListener(ev, onActivity, { passive: true, capture: true }));
+
+    const check = () => {
+        if (Date.now() - getLastActive() > limit) idleLogout();
+    };
+    setInterval(check, 15000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+}
+
+async function idleLogout() {
+    try { localStorage.removeItem(IDLE_KEY); } catch (e) { /* abaikan */ }
+    try { await api('/api/auth?action=logout', { method: 'POST' }); } catch (e) { /* tetap keluar */ }
+    location.href = '/login?idle=1';
+}
+
 async function loadCurrentUser() {
     try {
         const json = await api('/api/auth');
@@ -16,6 +63,7 @@ async function loadCurrentUser() {
     }
     document.body.style.visibility = 'visible';
     renderUserBox();
+    startIdleWatch();
     return true;
 }
 
@@ -31,6 +79,7 @@ function renderUserBox() {
 }
 
 async function logout() {
+    try { localStorage.removeItem(IDLE_KEY); } catch (e) { /* abaikan */ }
     try { await api('/api/auth?action=logout', { method: 'POST' }); } catch (e) { /* tetap keluar */ }
     location.href = '/login';
 }

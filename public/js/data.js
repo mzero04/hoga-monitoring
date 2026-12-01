@@ -11,9 +11,11 @@ const MODULE_OPTIONS = ['Part', 'Lining', 'Hood', 'Front', 'Backsleeve', 'Join',
                 subtitle: 'Daftar permintaan pembuatan & pencetakan 3D Attachment per Line produksi',
                 icon: 'box',
                 color: 'purple',
-                columns: ['No', 'Line', 'Request By', 'Jenis Attachment', 'Qty', 'Status'],
+                dateField: 'Tanggal', // kolom tanggal yang dipakai filter tanggal global
+                columns: ['No', 'Tanggal', 'Line', 'Request By', 'Jenis Attachment', 'Qty', 'Status'],
                 fields: [
                     { key: 'No', label: 'No', type: 'number', required: true },
+                    { key: 'Tanggal', label: 'Tanggal', type: 'date', required: true },
                     { key: 'Line', label: 'Line', type: 'line', required: true },
                     { key: 'Request By', label: 'Request By (IE / SPV)', type: 'text', required: true },
                     { key: 'Jenis Attachment', label: 'Jenis Attachment', type: 'text', required: true },
@@ -27,9 +29,11 @@ const MODULE_OPTIONS = ['Part', 'Lining', 'Hood', 'Front', 'Backsleeve', 'Join',
                 subtitle: 'Evaluasi pemasangan attachment di line: perbandingan Pre-layout vs Actual & Opini Teknisi',
                 icon: 'wrench',
                 color: 'cyan',
-                columns: ['No', 'Line', 'Module', 'Nama OP', 'Proses', 'Foto', 'Standar', 'Pre-layout', 'Actual', 'Opini Technisi', 'REMARKS'],
+                dateField: 'Tanggal',
+                columns: ['No', 'Tanggal', 'Line', 'Module', 'Nama OP', 'Proses', 'Foto', 'Standar', 'Pre-layout', 'Actual', 'Opini Technisi', 'REMARKS'],
                 fields: [
                     { key: 'No', label: 'No', type: 'number', required: true },
+                    { key: 'Tanggal', label: 'Tanggal', type: 'date', required: true },
                     { key: 'Line', label: 'Line', type: 'line', required: true },
                     { key: 'Module', label: 'Module', type: 'select', options: MODULE_OPTIONS, required: true },
                     { key: 'Nama OP', label: 'Nama OP', type: 'text', required: true },
@@ -48,9 +52,11 @@ const MODULE_OPTIONS = ['Part', 'Lining', 'Hood', 'Front', 'Backsleeve', 'Join',
                 subtitle: 'Monitoring Order QTY, Output Harian, Sisa Balance Hangtag & Estimasi Finish per PO',
                 icon: 'tag',
                 color: 'emerald',
-                columns: ['No.', 'Line', 'Buyer', 'Style', 'File Number', 'PO#', 'Order QTY', 'Prod QTY', 'Delivery Date', 'QTY Per Delivery Date', 'Total Output', 'Balance', 'Estimasi Finish', 'Remarks'],
+                dateField: 'Tanggal', // ganti ke 'Delivery Date' bila filter ingin berdasarkan tanggal pengiriman
+                columns: ['No.', 'Tanggal', 'Line', 'Buyer', 'Style', 'File Number', 'PO#', 'Order QTY', 'Prod QTY', 'Delivery Date', 'QTY Per Delivery Date', 'Total Output', 'Balance', 'Estimasi Finish', 'Remarks'],
                 fields: [
                     { key: 'No.', label: 'No.', type: 'number', required: true },
+                    { key: 'Tanggal', label: 'Tanggal', type: 'date', required: true },
                     { key: 'Line', label: 'Line', type: 'line', required: true },
                     { key: 'Buyer', label: 'Buyer', type: 'text', required: true },
                     { key: 'Style', label: 'Style', type: 'text', required: true },
@@ -72,9 +78,11 @@ const MODULE_OPTIONS = ['Part', 'Lining', 'Hood', 'Front', 'Backsleeve', 'Join',
                 subtitle: 'Identifikasi bottleneck operator, output per module, issue lapangan & corrective action',
                 icon: 'git-merge',
                 color: 'amber',
-                columns: ['No', 'Line', 'Style', 'Module', 'NIK', 'Nama', 'Process', 'Output Module', 'Issue', 'Corrective Action'],
+                dateField: 'Tanggal',
+                columns: ['No', 'Tanggal', 'Line', 'Style', 'Module', 'NIK', 'Nama', 'Process', 'Output Module', 'Issue', 'Corrective Action'],
                 fields: [
                     { key: 'No', label: 'No', type: 'number', required: true },
+                    { key: 'Tanggal', label: 'Tanggal', type: 'date', required: true },
                     { key: 'Line', label: 'Line', type: 'line', required: true },
                     { key: 'Style', label: 'Style', type: 'text', required: true },
                     { key: 'Module', label: 'Module', type: 'select', options: MODULE_OPTIONS, required: true },
@@ -88,10 +96,11 @@ const MODULE_OPTIONS = ['Part', 'Lining', 'Hood', 'Front', 'Backsleeve', 'Join',
             },
             'defect_monitoring': {
                 sheetName: 'Defect Monitoring',
-                title: 'Defect Monitoring',
+                title: 'Defect Monitoring (QC In-Line)',
                 subtitle: 'Catatan temuan defect harian per Line, Style, Operator & Proses untuk tindakan preventif',
                 icon: 'alert-triangle',
                 color: 'rose',
+                dateField: 'Tanggal',
                 columns: ['No.', 'Tanggal', 'Line', 'Buyer', 'Style', 'NIK', 'Nama Operator', 'Proses', 'Defect', 'Jumlah Defect'],
                 fields: [
                     { key: 'No.', label: 'No.', type: 'number', required: true },
@@ -149,3 +158,15 @@ const MODULE_OPTIONS = ['Part', 'Lining', 'Hood', 'Front', 'Backsleeve', 'Join',
                 { 'No.': 6, 'Tanggal': '2026-11-27', 'Line': 'B08', 'Buyer': 'GAP', 'Style': 'GP-1184 Fleece Crew', 'NIK': '2104410', 'Nama Operator': 'Ai Kartika', 'Proses': 'Hemming Bottom', 'Defect': 'Oil Stain (Noda Oli)', 'Jumlah Defect': 4 }
             ]
         };
+
+// Data contoh yang belum punya Tanggal diberi tanggal terbaru (hari ini, kemarin, dst.) agar filter tanggal bisa dicoba
+(function addSampleDates() {
+    const d = new Date();
+    Object.keys(DEFAULT_DATA).forEach(function (k) {
+        DEFAULT_DATA[k].forEach(function (row, i) {
+            if (row.Tanggal) return;
+            const t = new Date(d.getFullYear(), d.getMonth(), d.getDate() - (i % 4));
+            row.Tanggal = t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0');
+        });
+    });
+})();

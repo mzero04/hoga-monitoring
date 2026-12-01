@@ -1,6 +1,7 @@
 const { SHEET_KEYS, getClient, toClientRow, sendError } = require('./_supabase');
 const { isConfigured, pushUpsert, pushDelete } = require('./_sheet');
 const { requireUser } = require('./_auth');
+const { NO_KEY, nextNoFromDb, renumber } = require('./_numbering');
 const { STATUSES, DEFAULT_STATUS, currentStatus, logStatus, latestStatusMeta } = require('./_status');
 
 function cleanRow(row) {
@@ -60,6 +61,7 @@ module.exports = async (req, res) => {
 
       const clean = cleanRow(row);
       if (sheet_key === '3d_attachment' && !STATUSES.includes(clean.Status)) clean.Status = DEFAULT_STATUS;
+      clean[NO_KEY[sheet_key]] = await nextNoFromDb(supabase, sheet_key); // nomor otomatis, isian klien diabaikan
 
       const { data, error } = await supabase
         .from('monitoring_rows')
@@ -88,6 +90,11 @@ module.exports = async (req, res) => {
       if (!row || typeof row !== 'object') return sendError(res, 400, 'row wajib diisi');
 
       const clean = cleanRow(row);
+      // Nomor tidak bisa diubah user: pertahankan nomor yang sudah ada
+      const noKey = NO_KEY[sheet_key];
+      const { data: cur } = await supabase
+        .from('monitoring_rows').select('data').eq('id', id).eq('sheet_key', sheet_key).maybeSingle();
+      if (cur && cur.data && cur.data[noKey] !== undefined) clean[noKey] = cur.data[noKey];
       let before = null;
       if (sheet_key === '3d_attachment') {
         const { data: old } = await supabase
@@ -129,6 +136,10 @@ module.exports = async (req, res) => {
 
       const { error } = await supabase.from('monitoring_rows').delete().eq('id', id);
       if (error) throw error;
+      if (existing) {
+        try { await renumber(supabase, existing.sheet_key); } // rapikan nomor 1..n
+        catch (e) { console.error('Renumber gagal:', e); }
+      }
 
       const sheet = existing
         ? await safe(() => pushDelete(existing.sheet_key, id))

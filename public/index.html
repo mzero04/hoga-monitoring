@@ -48,12 +48,12 @@
         <div class="h-16 px-4 border-b border-slate-800 flex items-center justify-between sidebar-brand-wrap shrink-0">
             <div class="flex items-center gap-3 overflow-hidden">
                 <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-blue-500/25 shrink-0 font-extrabold text-white text-sm tracking-tight">
-                    AP
+                    HB
                 </div>
                 <div class="sidebar-text min-w-0">
                     <div class="flex items-center gap-1.5">
                         <span class="font-extrabold text-white text-base tracking-tight leading-none">HOGA B</span>
-                        <span class="px-1.5 py-0.5 text-[9px] font-bold uppercase bg-blue-500/20 text-blue-300 border border-blue-400/30 rounded">AP/IE</span>
+                        <span class="px-1.5 py-0.5 text-[9px] font-bold uppercase bg-blue-500/20 text-blue-300 border border-blue-400/30 rounded">IE</span>
                     </div>
                     <p class="text-[11px] text-slate-400 truncate mt-1">Production & Action Plan</p>
                 </div>
@@ -254,6 +254,28 @@
                         </select>
                     </div>
 
+                    <!-- Date Filter (berlaku di semua halaman) -->
+                    <div class="flex items-center gap-1 px-2 py-1 bg-slate-50 border border-slate-300 rounded-lg" title="Filter tanggal (berlaku di semua halaman)">
+                        <i data-lucide="calendar" class="w-3.5 h-3.5 text-slate-400 shrink-0"></i>
+                        <select id="date-preset" onchange="applyDatePreset()"
+                                class="text-xs font-semibold bg-transparent text-slate-700 outline-none cursor-pointer">
+                            <option value="all">Semua Tanggal</option>
+                            <option value="today">Hari Ini</option>
+                            <option value="7d">7 Hari Terakhir</option>
+                            <option value="30d">30 Hari Terakhir</option>
+                            <option value="month">Bulan Ini</option>
+                            <option value="custom">Pilih Sendiri</option>
+                        </select>
+                        <input type="date" id="date-from" onchange="onDateInput()" aria-label="Dari tanggal"
+                               class="text-xs bg-transparent text-slate-700 outline-none w-[112px]">
+                        <span class="text-slate-400 text-xs">s/d</span>
+                        <input type="date" id="date-to" onchange="onDateInput()" aria-label="Sampai tanggal"
+                               class="text-xs bg-transparent text-slate-700 outline-none w-[112px]">
+                        <button id="clear-date-btn" onclick="clearDateFilter()" title="Hapus filter tanggal" class="hidden text-slate-400 hover:text-slate-600">
+                            <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                        </button>
+                    </div>
+
                     <!-- Global Search -->
                     <div class="relative flex-1 sm:w-56 md:w-64 min-w-[180px]">
                         <div class="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none">
@@ -302,7 +324,7 @@
                                 </div>
                                 <div>
                                     <h3 class="text-sm font-bold text-slate-900">Progress Balance Hangtag</h3>
-                                    <p class="text-[11px] text-slate-500">Progress Output berdasarkan CRD</p>
+                                    <p class="text-[11px] text-slate-500">Output vs Order QTY per PO</p>
                                 </div>
                             </div>
                             <button onclick="quickAdd('balance_hangtag')"
@@ -413,6 +435,25 @@
                             <thead id="table-head" class="bg-slate-900 text-slate-200 text-[11px] font-bold uppercase tracking-wider"></thead>
                             <tbody id="table-body" class="divide-y divide-slate-100"></tbody>
                         </table>
+                    </div>
+
+                    <!-- Pagination -->
+                    <div id="pagination-bar" class="hidden flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-t border-slate-200 bg-slate-50/60 text-xs text-slate-600">
+                        <div class="flex items-center gap-2">
+                            <span id="page-info"></span>
+                            <label class="flex items-center gap-1.5">
+                                <span class="text-slate-500">Tampilkan</span>
+                                <select id="page-size" onchange="changePageSize()"
+                                        class="px-2 py-1 text-xs font-semibold bg-white border border-slate-300 rounded-lg outline-none focus:ring-2 focus:ring-blue-500">
+                                    <option value="10">10</option>
+                                    <option value="25">25</option>
+                                    <option value="50">50</option>
+                                    <option value="100">100</option>
+                                </select>
+                                <span class="text-slate-500">per halaman</span>
+                            </label>
+                        </div>
+                        <div id="page-buttons" class="flex items-center gap-1"></div>
                     </div>
 
                     <div id="table-empty-state" class="hidden py-14 px-6 text-center">

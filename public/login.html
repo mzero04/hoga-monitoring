@@ -69,6 +69,11 @@
             e.target.textContent = show ? 'Sembunyikan' : 'Tampilkan';
         });
 
+        if (/[?&]idle=1/.test(location.search)) {
+            errBox.textContent = 'Anda keluar otomatis karena tidak ada aktivitas. Silakan login kembali.';
+            errBox.classList.remove('hidden');
+        }
+
         // Sudah login? langsung ke aplikasi
         fetch('/api/auth').then(r => { if (r.ok) location.replace('/'); }).catch(() => {});
 
@@ -92,6 +97,7 @@
                 let json = null;
                 try { json = await res.json(); } catch (_) { /* bukan JSON */ }
                 if (res.ok && json && json.status === 'success') {
+                    try { localStorage.setItem('hoga_last_active', String(Date.now())); } catch (e) {}
                     location.replace('/');
                     return;
                 }
