@@ -367,8 +367,9 @@ function renderOverviewDashboard() {
 
     const total3DQty = rows3D.reduce((sum, r) => sum + (Number(r['Qty']) || 0), 0);
     const approvedAtt = rowsAtt.filter(r => String(r['Opini Technisi']).toLowerCase().includes('ok')).length;
-    const totalBalance = rowsHangtag.reduce((sum, r) => sum + (Number(r['Balance']) || 0), 0);
-    const activePOs = rowsHangtag.filter(r => (Number(r['Balance']) || 0) > 0).length;
+    const calcBalance = r => Math.max(0, (Number(r['QTY Per Delivery Date']) || 0) - (Number(r['Total Output']) || 0));
+    const totalBalance = rowsHangtag.reduce((sum, r) => sum + calcBalance(r), 0);
+    const activePOs = rowsHangtag.filter(r => calcBalance(r) > 0).length;
     const totalDefects = rowsDefect.reduce((sum, r) => sum + (Number(r['Jumlah Defect']) || 0), 0);
 
     const kpiContainer = document.getElementById('kpi-cards-container');
@@ -485,9 +486,9 @@ function renderOverviewDashboard() {
         hangtagBarsEl.innerHTML = `<p class="text-xs text-slate-400 py-6 text-center">Tidak ada data Balance Hangtag untuk filter ini.</p>`;
     } else {
         hangtagBarsEl.innerHTML = rowsHangtag.map(r => {
-            const order = Number(r['Order QTY']) || 1;
-            const output = Number(r['Prod QTY']) || 0;
-            const balance = Number(r['Balance']) || 0;
+            const order = Number(r['QTY Per Delivery Date']) || 1;
+            const output = Number(r['Total Output']) || 0;
+            const balance = Math.max(0, (Number(r['QTY Per Delivery Date']) || 0) - (Number(r['Total Output']) || 0));
             const pct = Math.min(100, Math.round((output / order) * 100));
             const isShortage = String(r['Remarks']).toLowerCase().includes('shortage');
             const barColor = balance === 0 ? 'bg-emerald-500' : (isShortage ? 'bg-rose-500' : 'bg-blue-600');
