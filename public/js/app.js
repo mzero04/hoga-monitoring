@@ -720,6 +720,7 @@ function changePageSize() {
 
 function renderSheetQuickStats(sheetKey, rows) {
     const container = document.getElementById('sheet-quick-stats');
+    container.innerHTML = ''; // kosongkan dulu, supaya isi halaman sebelumnya tidak tertinggal
     if (sheetKey === '3d_attachment') {
         const sumQty = rows.reduce((s, r) => s + (Number(r['Qty']) || 0), 0);
         const cnt = s => rows.filter(r => statusOf(r) === s).length;
