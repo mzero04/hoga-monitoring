@@ -734,21 +734,6 @@ function renderSheetQuickStats(sheetKey, rows) {
             <span class="px-3 py-1 text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-lg">Approved: ${okCount}</span>
             <span class="px-3 py-1 text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200 rounded-lg">Action Needed: ${rows.length - okCount}</span>
         `;
-    } else if (sheetKey === 'balance_hangtag') {
-        const sumOrder = rows.reduce((s, r) => s + (Number(r['Order QTY']) || 0), 0);
-        const sumOut = rows.reduce((s, r) => s + (Number(r['Total Output']) || 0), 0);
-        const sumBal = rows.reduce((s, r) => s + (Number(r['Balance']) || 0), 0);
-        container.innerHTML = `
-            <span class="px-3 py-1 text-xs font-semibold bg-slate-100 text-slate-700 rounded-lg">Order: ${sumOrder.toLocaleString('id-ID')}</span>
-            <span class="px-3 py-1 text-xs font-semibold bg-blue-50 text-blue-700 rounded-lg">Output: ${sumOut.toLocaleString('id-ID')}</span>
-            <span class="px-3 py-1 text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200 rounded-lg">Balance: ${sumBal.toLocaleString('id-ID')}</span>
-        `;
-    } else if (sheetKey === 'line_balancing') {
-        const avgOut = rows.length ? Math.round(rows.reduce((s, r) => s + (Number(r['Output Module']) || 0), 0) / rows.length) : 0;
-        container.innerHTML = `<span class="px-3 py-1 text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200 rounded-lg">Rata-rata Output Module: ${avgOut} pcs/jam</span>`;
-    } else if (sheetKey === 'defect_monitoring') {
-        const sumDef = rows.reduce((s, r) => s + (Number(r['Jumlah Defect']) || 0), 0);
-        container.innerHTML = `<span class="px-3 py-1 text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200 rounded-lg">Total Defect: ${sumDef} pcs</span>`;
     }
 }
 
