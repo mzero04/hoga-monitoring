@@ -1,7 +1,8 @@
-const { SHEET_KEYS, getClient, toClientRow, sendError } = require('./_supabase');
+const { isValidKey, getClient, toClientRow, sendError } = require('./_supabase');
 const { isConfigured, pushUpsert, pushDelete } = require('./_sheet');
 const { requireUser } = require('./_auth');
-const { NO_KEY, nextNoFromDb, renumber } = require('./_numbering');
+const { nextNoFromDb, renumber } = require('./_numbering');
+const { loadConfigs, noColumn } = require('./_sheets');
 const { STATUSES, DEFAULT_STATUS, currentStatus, logStatus, latestStatusMeta } = require('./_status');
 
 function cleanRow(row) {
@@ -40,8 +41,9 @@ module.exports = async (req, res) => {
         .limit(10000);
       if (error) throw error;
 
+      const sheets = await loadConfigs(supabase);
       const grouped = {};
-      SHEET_KEYS.forEach((k) => (grouped[k] = []));
+      sheets.forEach((c) => (grouped[c.sheet_key] = []));
       const meta = await latestStatusMeta(supabase);
       (data || []).forEach((r) => {
         if (!grouped[r.sheet_key]) return;
@@ -50,18 +52,21 @@ module.exports = async (req, res) => {
         if (m) { row._statusAt = m.at; row._statusBy = m.by; }
         grouped[r.sheet_key].push(row);
       });
-      return res.status(200).json({ status: 'success', data: grouped, sheetSync: isConfigured() });
+      return res.status(200).json({ status: 'success', sheets, data: grouped, sheetSync: isConfigured() });
     }
 
     // POST /api/rows  { sheet_key, row }
     if (req.method === 'POST') {
       const { sheet_key, row } = req.body || {};
-      if (!SHEET_KEYS.includes(sheet_key)) return sendError(res, 400, 'sheet_key tidak valid');
+      if (!isValidKey(sheet_key)) return sendError(res, 400, 'sheet_key tidak valid');
       if (!row || typeof row !== 'object') return sendError(res, 400, 'row wajib diisi');
+      const cfg = (await loadConfigs(supabase)).find((c) => c.sheet_key === sheet_key);
+      if (!cfg) return sendError(res, 400, 'Sheet tidak dikenal');
 
       const clean = cleanRow(row);
       if (sheet_key === '3d_attachment' && !STATUSES.includes(clean.Status)) clean.Status = DEFAULT_STATUS;
-      clean[NO_KEY[sheet_key]] = await nextNoFromDb(supabase, sheet_key); // nomor otomatis, isian klien diabaikan
+      const noKey = noColumn(cfg.columns);
+      if (noKey) clean[noKey] = await nextNoFromDb(supabase, sheet_key, noKey); // nomor otomatis, isian klien diabaikan
 
       const { data, error } = await supabase
         .from('monitoring_rows')
@@ -86,15 +91,17 @@ module.exports = async (req, res) => {
       const id = Number(req.query.id);
       const { sheet_key, row } = req.body || {};
       if (!id) return sendError(res, 400, 'id wajib diisi');
-      if (!SHEET_KEYS.includes(sheet_key)) return sendError(res, 400, 'sheet_key tidak valid');
+      if (!isValidKey(sheet_key)) return sendError(res, 400, 'sheet_key tidak valid');
       if (!row || typeof row !== 'object') return sendError(res, 400, 'row wajib diisi');
+      const cfg = (await loadConfigs(supabase)).find((c) => c.sheet_key === sheet_key);
+      if (!cfg) return sendError(res, 400, 'Sheet tidak dikenal');
 
       const clean = cleanRow(row);
       // Nomor tidak bisa diubah user: pertahankan nomor yang sudah ada
-      const noKey = NO_KEY[sheet_key];
+      const noKey = noColumn(cfg.columns);
       const { data: cur } = await supabase
         .from('monitoring_rows').select('data').eq('id', id).eq('sheet_key', sheet_key).maybeSingle();
-      if (cur && cur.data && cur.data[noKey] !== undefined) clean[noKey] = cur.data[noKey];
+      if (noKey && cur && cur.data && cur.data[noKey] !== undefined) clean[noKey] = cur.data[noKey];
       let before = null;
       if (sheet_key === '3d_attachment') {
         const { data: old } = await supabase
@@ -137,7 +144,9 @@ module.exports = async (req, res) => {
       const { error } = await supabase.from('monitoring_rows').delete().eq('id', id);
       if (error) throw error;
       if (existing) {
-        try { await renumber(supabase, existing.sheet_key); } // rapikan nomor 1..n
+        try {
+          const c = (await loadConfigs(supabase)).find((x) => x.sheet_key === existing.sheet_key);
+          await renumber(supabase, existing.sheet_key, c && noColumn(c.columns)); } // rapikan nomor 1..n
         catch (e) { console.error('Renumber gagal:', e); }
       }
 

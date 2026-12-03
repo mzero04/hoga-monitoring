@@ -18,6 +18,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     populateLineDropdown();
     initSidebarState();
     Object.keys(SHEET_CONFIG).forEach(k => (appData[k] = []));
+    renderSheetNav();
     renderAll();
     lucide.createIcons();
     await loadAppData(true);
@@ -28,6 +29,67 @@ document.addEventListener('DOMContentLoaded', async () => {
         loadAppData(true, true);
     }, 60000);
 });
+
+// ===== Sheet dinamis (Jalan B): menu & konfigurasi mengikuti tab di Google Spreadsheet =====
+const NAV_COLOR_CLASS = {
+    purple: 'text-purple-400', cyan: 'text-cyan-400', emerald: 'text-emerald-400', amber: 'text-amber-400', rose: 'text-rose-400',
+    blue: 'text-blue-400', violet: 'text-violet-400', teal: 'text-teal-400', orange: 'text-orange-400',
+    pink: 'text-pink-400', lime: 'text-lime-400', sky: 'text-sky-400', fuchsia: 'text-fuchsia-400'
+};
+let sheetSignature = '';
+
+function applySheetConfigs(list) {
+    const next = {};
+    list.forEach((c, i) => { next[c.sheet_key] = buildSheetConfig(c, i); });
+    const sig = JSON.stringify(list.map(c => [c.sheet_key, c.title, c.columns]));
+    SHEET_CONFIG = next;
+    if (sig === sheetSignature) return;
+    sheetSignature = sig;
+    renderSheetNav();
+    if (currentTab !== 'overview' && !SHEET_CONFIG[currentTab]) {
+        showToast('Sheet "' + currentTab + '" sudah tidak ada di spreadsheet. Kembali ke Overview.');
+        switchTab('overview');
+    }
+}
+
+function renderSheetNav() {
+    const nav = document.getElementById('sheet-nav');
+    if (!nav) return;
+    const keys = Object.keys(SHEET_CONFIG);
+    const cnt = document.getElementById('sheet-count');
+    if (cnt) cnt.textContent = keys.length;
+    nav.innerHTML = keys.map(key => {
+        const c = SHEET_CONFIG[key];
+        const label = c.navLabel || c.sheetName || c.title;
+        return `
+        <button onclick="switchTab('${escapeAttr(key)}')" data-tab="${escapeAttr(key)}"
+                class="tab-btn relative w-full group flex items-center justify-between px-3 py-2.5 text-xs sm:text-[13px] font-medium rounded-xl text-slate-400 hover:text-white hover:bg-slate-800/80 transition">
+            <div class="flex items-center gap-3 min-w-0">
+                <i data-lucide="${escapeAttr(c.icon)}" class="w-4 h-4 shrink-0 ${NAV_COLOR_CLASS[c.color] || 'text-slate-400'}"></i>
+                <span class="sidebar-text truncate">${escapeHtml(label)}</span>
+            </div>
+            <span id="badge-${escapeAttr(key)}" class="sidebar-badge px-2 py-0.5 text-[10px] font-bold rounded-full bg-slate-800 text-slate-300 border border-slate-700">0</span>
+            <span class="sidebar-tooltip fixed left-20 z-50 px-2.5 py-1.5 text-xs font-semibold text-white bg-slate-800 border border-slate-700 rounded-lg shadow-lg whitespace-nowrap pointer-events-none">
+                ${escapeHtml(c.sheetName || c.title)}
+            </span>
+        </button>`;
+    }).join('');
+    refreshTabHighlight();
+    if (window.lucide) lucide.createIcons();
+}
+
+function refreshTabHighlight() {
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+        const isTarget = btn.getAttribute('data-tab') === currentTab;
+        if (isTarget) {
+            btn.classList.add('bg-blue-600', 'text-white', 'font-semibold', 'shadow-sm', 'shadow-blue-600/20');
+            btn.classList.remove('text-slate-400', 'font-medium', 'hover:text-white', 'hover:bg-slate-800/80');
+        } else {
+            btn.classList.remove('bg-blue-600', 'text-white', 'font-semibold', 'shadow-sm', 'shadow-blue-600/20');
+            btn.classList.add('text-slate-400', 'font-medium', 'hover:text-white', 'hover:bg-slate-800/80');
+        }
+    });
+}
 
 // Fill the global Line filter with B01 - B32
 function populateLineDropdown() {
@@ -103,6 +165,7 @@ async function loadAppData(silent, quiet) {
     if (btnIcon && !quiet) btnIcon.classList.add('animate-spin');
     try {
         const json = await api('/api/rows', { background: !!quiet });
+        if (Array.isArray(json.sheets) && json.sheets.length) applySheetConfigs(json.sheets);
         Object.keys(SHEET_CONFIG).forEach(k => {
             appData[k] = Array.isArray(json.data[k]) ? json.data[k] : [];
         });
@@ -188,16 +251,7 @@ function switchTab(tabId) {
     if (tabId !== currentTab) currentPage = 1;
     currentTab = tabId;
 
-    document.querySelectorAll('.tab-btn').forEach(btn => {
-        const isTarget = btn.getAttribute('data-tab') === tabId;
-        if (isTarget) {
-            btn.classList.add('bg-blue-600', 'text-white', 'font-semibold', 'shadow-sm', 'shadow-blue-600/20');
-            btn.classList.remove('text-slate-400', 'font-medium', 'hover:text-white', 'hover:bg-slate-800/80');
-        } else {
-            btn.classList.remove('bg-blue-600', 'text-white', 'font-semibold', 'shadow-sm', 'shadow-blue-600/20');
-            btn.classList.add('text-slate-400', 'font-medium', 'hover:text-white', 'hover:bg-slate-800/80');
-        }
-    });
+    refreshTabHighlight();
 
     const headerTitle = document.getElementById('header-page-title');
     const headerBreadcrumb = document.getElementById('header-breadcrumb');
@@ -301,7 +355,9 @@ function normDate(v) {
 
 function matchesDateFilter(row, sheetKey) {
     if (!dateFrom && !dateTo) return true;
-    const field = (SHEET_CONFIG[sheetKey] && SHEET_CONFIG[sheetKey].dateField) || 'Tanggal';
+    const cfg = SHEET_CONFIG[sheetKey];
+    const field = cfg && cfg.dateField;
+    if (!field) return true; // sheet tanpa kolom tanggal tidak ikut difilter
     const d = normDate(row[field]);
     if (!d) return false; // baris tanpa tanggal disembunyikan saat filter tanggal aktif
     if (dateFrom && d < dateFrom) return false;
@@ -317,6 +373,8 @@ function clearSearch() {
 // Helper: Normalize Line string (e.g., "B8" -> "B08", "B12 - Mod 03" -> matches "B12")
 function matchesLineFilter(row, sheetKey) {
     if (selectedLine === 'ALL') return true;
+    const cfg = SHEET_CONFIG[sheetKey];
+    if (cfg && !cfg.columns.includes('Line') && sheetKey !== 'attachment_monitoring') return true; // sheet tanpa kolom Line
     const rawLine = sheetKey === 'attachment_monitoring'
         ? String(row['Line'] || row['Module'] || '')
         : String(row['Line'] || '');

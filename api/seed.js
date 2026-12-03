@@ -1,4 +1,5 @@
-const { SHEET_KEYS, getClient, sendError } = require('./_supabase');
+const { getClient, sendError } = require('./_supabase');
+const { LEGACY } = require('./_sheets');
 const { requireUser } = require('./_auth');
 const { STATUSES, DEFAULT_STATUS, logStatus } = require('./_status');
 
@@ -15,6 +16,7 @@ module.exports = async (req, res) => {
     const supabase = getClient();
     const payload = (req.body && req.body.data) || {};
 
+    const SHEET_KEYS = LEGACY.map((c) => c.sheet_key);
     const inserts = [];
     SHEET_KEYS.forEach((k) => {
       (Array.isArray(payload[k]) ? payload[k] : []).forEach((row) => {
@@ -24,6 +26,14 @@ module.exports = async (req, res) => {
         inserts.push({ sheet_key: k, data: clean });
       });
     });
+
+    // Pastikan 5 sheet bawaan terdaftar & aktif (tidak menimpa judul/kolom yang sudah ada dari spreadsheet)
+    const have = await supabase.from('sheet_configs').select('sheet_key').in('sheet_key', SHEET_KEYS);
+    if (!have.error) {
+      const ex = new Set((have.data || []).map((r) => r.sheet_key));
+      const missing = LEGACY.filter((c) => !ex.has(c.sheet_key));
+      if (missing.length) await supabase.from('sheet_configs').insert(missing);
+    }
 
     const del = await supabase.from('monitoring_rows').delete().in('sheet_key', SHEET_KEYS);
     if (del.error) throw del.error;

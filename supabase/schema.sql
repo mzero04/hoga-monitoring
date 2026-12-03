@@ -1,15 +1,9 @@
 -- Jalankan di Supabase > SQL Editor
--- Satu tabel fleksibel untuk ke-5 sheet. Kolom tiap sheet disimpan di kolom JSONB "data".
+-- Satu tabel fleksibel untuk semua sheet (tab spreadsheet). Kolom tiap sheet disimpan di kolom JSONB "data".
 
 create table if not exists public.monitoring_rows (
   id               bigint generated always as identity primary key,
-  sheet_key        text not null check (sheet_key in (
-                     '3d_attachment',
-                     'attachment_monitoring',
-                     'balance_hangtag',
-                     'line_balancing',
-                     'defect_monitoring'
-                   )),
+  sheet_key        text not null check (sheet_key ~ '^[a-z0-9_]{1,60}$'),
   data             jsonb not null default '{}'::jsonb,
   created_at       timestamptz not null default now(),
   updated_at       timestamptz not null default now(),
@@ -73,3 +67,17 @@ alter table public.status_logs enable row level security;
 grant usage on schema public to service_role;
 grant select, insert, update, delete on table public.app_users to service_role;
 grant select, insert, update, delete on table public.status_logs to service_role;
+
+
+-- ===== Sheet dinamis (Jalan B): daftar tab + kolom mengikuti Google Spreadsheet =====
+create table if not exists public.sheet_configs (
+  sheet_key   text primary key check (sheet_key ~ '^[a-z0-9_]{1,60}$'),
+  title       text not null,
+  columns     jsonb not null default '[]'::jsonb,
+  position    int  not null default 0,
+  active      boolean not null default true,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+alter table public.sheet_configs enable row level security;
+grant all on public.sheet_configs to service_role;

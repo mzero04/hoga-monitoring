@@ -1,8 +1,9 @@
 const crypto = require('crypto');
-const { SHEET_KEYS, getClient, sendError } = require('./_supabase');
+const { getClient, sendError } = require('./_supabase');
+const { loadConfigs, sanitizeTabs, saveTabs, noColumn } = require('./_sheets');
 const { planSync, rowForSheet, markSynced } = require('./_sheet');
 const { STATUSES, DEFAULT_STATUS, currentStatus, logStatus } = require('./_status');
-const { NO_KEY, nextNumber, renumber } = require('./_numbering');
+const { nextNumber, renumber } = require('./_numbering');
 
 function secretOk(given) {
   const expected = process.env.SYNC_SECRET || '';
@@ -32,6 +33,17 @@ module.exports = async (req, res) => {
 
   try {
     const supabase = getClient();
+
+    // Jalan B: Apps Script mengirim daftar tab + judul kolomnya (meta). Simpan, lalu pakai sebagai daftar sheet.
+    const tabs = sanitizeTabs(body.tabs);
+    if (tabs.length) {
+      try { await saveTabs(supabase, tabs); }
+      catch (e) { console.error('saveTabs gagal (jalankan migrasi SQL sheet dinamis):', e); }
+    }
+    const configs = await loadConfigs(supabase);
+    const cfgByKey = new Map(configs.map((c) => [c.sheet_key, c]));
+    const SHEET_KEYS = tabs.length ? tabs.map((t) => t.sheet_key) : configs.map((c) => c.sheet_key);
+
     const { data: dbRows, error } = await supabase
       .from('monitoring_rows')
       .select('id, sheet_key, data, updated_at, sheet_synced_at')
@@ -51,13 +63,13 @@ module.exports = async (req, res) => {
       const out = { writeback: [], append: [], deleteRefs: p.deleteRefs };
 
       const is3d = key === '3d_attachment';
-      const noKey = NO_KEY[key];
-      let nextNo = nextNumber((dbRows || []).filter((r) => r.sheet_key === key), key); // nomor otomatis untuk baris baru dari sheet
+      const noKey = noColumn((cfgByKey.get(key) || {}).columns);
+      let nextNo = nextNumber((dbRows || []).filter((r) => r.sheet_key === key), noKey); // nomor otomatis untuk baris baru dari sheet
 
       // 1. Baris baru dari sheet -> insert
       for (const part of chunks(p.insert, CHUNK)) {
         if (is3d) part.forEach((c) => { if (!STATUSES.includes(c.data.Status)) c.data.Status = DEFAULT_STATUS; });
-        part.forEach((c) => { c.data[noKey] = nextNo++; });
+        if (noKey) part.forEach((c) => { c.data[noKey] = nextNo++; });
         const { data: ins, error: e1 } = await supabase
           .from('monitoring_rows')
           .insert(part.map((c) => ({ sheet_key: key, data: c.data, sheet_synced_at: nowIso })))
@@ -88,7 +100,7 @@ module.exports = async (req, res) => {
           });
         }
         // Kolom No dikelola server: nomor yang diubah manual di sheet dikembalikan ke nomor di database
-        part.forEach((u) => {
+        if (noKey) part.forEach((u) => {
           const old = dbById.get(u.id);
           const oldNo = old && old.data ? old.data[noKey] : undefined;
           if (oldNo !== undefined && oldNo !== null && String(oldNo) !== '') u.data[noKey] = oldNo;
@@ -122,7 +134,7 @@ module.exports = async (req, res) => {
         if (e2) throw e2;
         summary.removed += part.length;
       }
-      if (p.remove.length) await renumber(supabase, key); // rapikan nomor setelah ada baris yang dihapus di sheet
+      if (p.remove.length) await renumber(supabase, key, noKey); // rapikan nomor setelah ada baris yang dihapus di sheet
 
       // 5. Baris database yang belum ada di sheet -> tambahkan ke sheet
       p.append.forEach((id) => {

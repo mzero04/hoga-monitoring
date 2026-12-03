@@ -12,6 +12,9 @@
  * Jangan diubah / dihapus: keduanya dipakai untuk mencocokkan baris dengan database.
  */
 
+// Jalan B: sheet MENGIKUTI TAB di spreadsheet. Tiap tab (yang tidak tersembunyi dan namanya tidak diawali "_")
+// otomatis jadi menu di aplikasi, memakai baris 1 sebagai judul kolom. Daftar di bawah hanya "kunci lama"
+// untuk 5 tab bawaan (dikenali dari nama tab), supaya data lama tetap nyambung. Tab baru memakai kunci sheet_<gid>.
 const SHEETS = {
   '3d_attachment': {
     name: '3D Attachment',
@@ -130,8 +133,7 @@ function installTriggers() {
 function onSheetEdit(e) {
   if (!e || !e.range) return;
   const name = e.range.getSheet().getName();
-  const known = Object.keys(SHEETS).some(function (k) { return SHEETS[k].name === name; });
-  if (!known) return;
+  if (name.charAt(0) === '_') return; // tab berawalan _ tidak disinkronkan
   try {
     runSync_(0);
   } catch (err) {
@@ -170,10 +172,13 @@ function debugSync() {
   });
   const ss = step('2. Buka spreadsheet', function () { return ss_(); });
   step('2b. Nama spreadsheet', function () { return ss.getName(); });
-  Object.keys(SHEETS).forEach(function (key) {
-    const name = SHEETS[key].name;
-    const info = step('3. Siapkan sheet "' + name + '"', function () { return getSheetInfo_(key); });
-    step('4. Baca baris "' + name + '"', function () { return readRows_(info.sh, info.headers).rows.length + ' baris'; });
+  const tabs = step('3. Daftar tab', function () { return listTabs_(); });
+  step('3b. Tab terdeteksi', function () {
+    return tabs.map(function (t) { return t.name + ' [' + t.key + ']'; }).join(', ') || '(tidak ada)';
+  });
+  tabs.forEach(function (tab) {
+    const info = step('4. Siapkan tab "' + tab.name + '"', function () { return tabInfo_(tab); });
+    step('4b. Baca baris "' + tab.name + '"', function () { return readRows_(info.sh, info.headers).rows.length + ' baris'; });
   });
   step('5. Kunci script (LockService)', function () {
     const lock = LockService.getScriptLock();
@@ -248,17 +253,29 @@ function syncLocked_() {
   const t0 = Date.now();
   const snapshotAt = t0;
   const sheets = {};
+  const tabsMeta = [];
+  const skipped = [];
   const infos = {}; // {sh, headers} per sheet: dibaca sekali, dipakai lagi saat menerapkan hasil
-  Object.keys(SHEETS).forEach(function (key) {
-    infos[key] = getSheetInfo_(key);
-    sheets[key] = readRows_(infos[key].sh, infos[key].headers).rows;
+  listTabs_().forEach(function (tab) {
+    try {
+      const info = tabInfo_(tab);
+      infos[tab.key] = info;
+      sheets[tab.key] = readRows_(info.sh, info.headers).rows;
+      tabsMeta.push({
+        key: tab.key,
+        title: tab.name,
+        columns: info.headers.filter(function (h) { return h && META.indexOf(h) === -1; })
+      });
+    } catch (err) {
+      skipped.push('Tab "' + tab.name + '" dilewati: ' + (err && err.message ? err.message : err));
+    }
   });
   const tRead = Date.now();
 
   const res = UrlFetchApp.fetch(endpoint, {
     method: 'post',
     contentType: 'application/json',
-    payload: JSON.stringify({ secret: secret, snapshotAt: snapshotAt, sheets: sheets }),
+    payload: JSON.stringify({ secret: secret, snapshotAt: snapshotAt, tabs: tabsMeta, sheets: sheets }),
     muteHttpExceptions: true
   });
   let json;
@@ -273,10 +290,12 @@ function syncLocked_() {
 
   const tServer = Date.now();
   Object.keys(json.sheets || {}).forEach(function (key) {
-    applyInstructions_(key, json.sheets[key], infos[key]);
+    if (infos[key]) applyInstructions_(key, json.sheets[key], infos[key]);
   });
   console.log('Sync selesai: baca sheet ' + (tRead - t0) + ' ms, server ' + (tServer - tRead) + ' ms, tulis sheet ' + (Date.now() - tServer) + ' ms');
-  return json.summary;
+  const summary = json.summary || {};
+  summary.warnings = (summary.warnings || []).concat(skipped);
+  return summary;
 }
 
 function applyInstructions_(key, ins, info) {
@@ -300,7 +319,7 @@ function applyInstructions_(key, ins, info) {
     let j = i;
     while (j + 1 < wb.length && wb[j + 1].ref === wb[j].ref + 1) j++;
     const values = wb.slice(i, j + 1).map(function (w) { return rowToArray_(headers, w.row); });
-    writeValues_(sh.getRange(wb[i].ref, 1, values.length, headers.length), values);
+    writeValues_(sh.getRange(wb[i].ref, 1, values.length, headers.length), values, headers);
     i = j + 1;
   }
 
@@ -320,7 +339,7 @@ function applyInstructions_(key, ins, info) {
   if (append.length) {
     const start = Math.max(sh.getLastRow(), 1) + 1;
     const values = append.map(function (row) { return rowToArray_(headers, row); });
-    writeValues_(sh.getRange(start, 1, values.length, headers.length), values);
+    writeValues_(sh.getRange(start, 1, values.length, headers.length), values, headers);
   }
 }
 
@@ -347,21 +366,97 @@ function getSheet_(key) {
   return getSheetInfo_(key).sh;
 }
 
-function getSheetInfo_(key) {
-  const cfg = SHEETS[key];
-  if (!cfg) throw new Error('sheet_key tidak dikenal: ' + key);
-  const ss = ss_();
-  let sh = ss.getSheetByName(cfg.name);
-  if (!sh) sh = ss.insertSheet(cfg.name);
+function getProps_() {
+  return PropertiesService.getScriptProperties();
+}
 
-  if (sh.getLastColumn() === 0) {
-    sh.getRange(1, 1, 1, cfg.columns.length).setValues([cfg.columns]);
-    sh.setFrozenRows(1);
+function loadSheetMap_() {
+  try {
+    return JSON.parse(getProps_().getProperty('SHEET_MAP') || '{}') || {};
+  } catch (e) {
+    return {};
   }
+}
+
+function legacyKeyByName_(name) {
+  const n = String(name).trim().toLowerCase();
+  return Object.keys(SHEETS).filter(function (k) { return SHEETS[k].name.toLowerCase() === n; })[0] || null;
+}
+
+// Daftar tab yang disinkronkan: tidak tersembunyi, nama tidak diawali "_", dan sudah punya baris judul.
+// Kunci tab disimpan di Script Property SHEET_MAP (gid tab -> kunci) sehingga mengganti nama tab tidak memutus data.
+function listTabs_() {
+  const ss = ss_();
+  const map = loadSheetMap_();
+  let changed = false;
+  const all = ss.getSheets();
+  const alive = {};
+  all.forEach(function (sh) { alive[String(sh.getSheetId())] = true; });
+  Object.keys(map).forEach(function (g) { if (!alive[g]) { delete map[g]; changed = true; } });
+  const used = {};
+  Object.keys(map).forEach(function (g) { used[map[g]] = true; });
+
+  const tabs = [];
+  all.forEach(function (sh) {
+    const name = sh.getName();
+    if (name.charAt(0) === '_' || sh.isSheetHidden() || sh.getLastColumn() === 0) return;
+    const gid = String(sh.getSheetId());
+    let key = map[gid];
+    if (!key) {
+      key = legacyKeyByName_(name);
+      if (!key || used[key]) key = 'sheet_' + gid;
+      map[gid] = key;
+      used[key] = true;
+      changed = true;
+    }
+    tabs.push({ key: key, name: name, sh: sh });
+  });
+  if (changed) getProps_().setProperty('SHEET_MAP', JSON.stringify(map));
+
+  if (!tabs.length) {
+    // Spreadsheet masih kosong: buat 5 tab bawaan (perilaku awal) lalu daftar ulang
+    Object.keys(SHEETS).forEach(function (k) {
+      const cfg = SHEETS[k];
+      const sh = ss.getSheetByName(cfg.name) || ss.insertSheet(cfg.name);
+      if (sh.getLastColumn() === 0) {
+        sh.getRange(1, 1, 1, cfg.columns.length).setValues([cfg.columns]);
+        sh.setFrozenRows(1);
+      }
+    });
+    return listTabs_();
+  }
+  return tabs;
+}
+
+function resolveTab_(key) {
+  const found = listTabs_().filter(function (t) { return t.key === key; })[0];
+  if (found) return found;
+  throw new Error('Tab untuk sheet_key tidak ditemukan di spreadsheet: ' + key);
+}
+
+function getSheetInfo_(key) {
+  return tabInfo_(resolveTab_(key));
+}
+
+// Siapkan satu tab: pastikan kolom tersembunyi _id/_updated ada; untuk tab bawaan lengkapi kolom yang kurang.
+function tabInfo_(tab) {
+  const sh = tab.sh;
+  const cfg = SHEETS[tab.key]; // hanya ada untuk 5 tab bawaan
   let headers = readHeaders_(sh);
 
-  // Sheet lama belum punya kolom baru (mis. Status, Line): tambahkan sebelum kolom tersembunyi _id/_updated.
-  const missing = cfg.columns.filter(function (c) { return headers.indexOf(c) === -1; });
+  const seen = {};
+  const dups = [];
+  headers.forEach(function (h) {
+    if (!h) return;
+    if (seen[h]) dups.push(h);
+    seen[h] = true;
+  });
+  if (dups.length) {
+    throw new Error('judul kolom ganda: ' + dups.join(', ') + ' (judul di baris 1 harus unik)');
+  }
+
+  // Tab bawaan lama belum punya kolom baru (mis. Status, Line): tambahkan sebelum kolom tersembunyi _id/_updated.
+  const missing = cfg ? cfg.columns.filter(function (c) { return headers.indexOf(c) === -1; }) : [];
   if (missing.length) {
     const firstMeta = headers.findIndex(function (h) { return META.indexOf(h) !== -1; });
     const at = firstMeta === -1 ? headers.length + 1 : firstMeta + 1; // posisi kolom (1-based)
@@ -448,13 +543,24 @@ function relaxValidation_(range) {
   }
 }
 
-function writeValues_(range, values) {
+// Kolom TANPA judul (tidak dikelola aplikasi) dipertahankan: isi/rumus yang sudah ada di sheet tidak ditimpa.
+function writeValues_(range, values, headers) {
+  if (headers && headers.some(function (h) { return !h; })) {
+    const cur = range.getValues();
+    const frm = range.getFormulas();
+    values = values.map(function (row, r) {
+      return row.map(function (v, c) {
+        if (headers[c]) return v;
+        return frm[r][c] ? frm[r][c] : cur[r][c];
+      });
+    });
+  }
   relaxValidation_(range);
   range.setValues(values);
 }
 
 function writeRow_(sh, headers, rowNum, row) {
-  writeValues_(sh.getRange(rowNum, 1, 1, headers.length), [rowToArray_(headers, row)]);
+  writeValues_(sh.getRange(rowNum, 1, 1, headers.length), [rowToArray_(headers, row)], headers);
 }
 
 function removeRows_(sh, headers, startRow, count) {
@@ -472,6 +578,7 @@ function selfTest_() {
   const out = { endpoint: endpoint || null };
   try {
     out.spreadsheet = ss_().getName();
+    out.tabs = listTabs_().map(function (t) { return t.name; });
   } catch (e) {
     out.spreadsheetError = String(e && e.message ? e.message : e);
   }
