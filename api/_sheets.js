@@ -14,6 +14,9 @@ const MAX_TABS = 30;
 const MAX_COLS = 60;
 
 const isValidKey = (k) => typeof k === 'string' && KEY_RE.test(k);
+// Kolom yang diisi otomatis dengan nama user yang login (harus sama dengan USER_COL_RE di public/js/data.js)
+const USER_COL_RE = /^\s*(engineering|request[\s_-]*by)\s*$/i;
+const userColumns = (columns) => (columns || []).filter((c) => USER_COL_RE.test(String(c)));
 const noColumn = (columns) => (columns || []).find((c) => /^no\.?$/i.test(String(c).trim())) || null;
 
 // Daftar sheet aktif. Bila tabel belum ada / kosong -> pakai 5 sheet bawaan.
@@ -65,4 +68,4 @@ async function saveTabs(supabase, tabs) {
   if (e2) throw e2;
 }
 
-module.exports = { LEGACY, isValidKey, noColumn, loadConfigs, sanitizeTabs, saveTabs };
+module.exports = { LEGACY, isValidKey, noColumn, userColumns, loadConfigs, sanitizeTabs, saveTabs };

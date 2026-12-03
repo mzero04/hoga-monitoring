@@ -1,6 +1,8 @@
 // Skema 5 sheet + data contoh awal (dipakai tombol "Muat Data Contoh")
 // Pilihan tetap (dipakai form, tampilan, dan harus sama dengan api/_status.js)
 const ATTACHMENT_STATUSES = ['Waiting Approval', 'In Progress', 'Done'];
+const PROGRESS_STATUSES = ['Done', 'In Progress', 'Pending', 'Not Started', 'N/A']; // Pre-layout / PP Approval / Overline Status
+const CHIEF_SAMPLE_OPTIONS = ['O', 'X'];                                          // Chief Sample Status
 const MODULE_OPTIONS = ['Part', 'Lining', 'Hood', 'Front', 'Backsleeve', 'Join', 'Assembly'];
 
 // 1. SCHEMA DEFINITION FOR ALL 5 SHEETS
@@ -17,7 +19,7 @@ const MODULE_OPTIONS = ['Part', 'Lining', 'Hood', 'Front', 'Backsleeve', 'Join',
                     { key: 'No', label: 'No', type: 'number', required: true },
                     { key: 'Tanggal', label: 'Tanggal', type: 'date', required: true },
                     { key: 'Line', label: 'Line', type: 'line', required: true },
-                    { key: 'Request By', label: 'Request By (IE / SPV)', type: 'text', required: true },
+                    { key: 'Request By', label: 'Request By', type: 'user', required: true },
                     { key: 'Jenis Attachment', label: 'Jenis Attachment', type: 'text', required: true },
                     { key: 'Qty', label: 'Qty (Pcs)', type: 'number', required: true },
                     { key: 'Status', label: 'Status', type: 'select', options: ATTACHMENT_STATUSES, required: true }
@@ -125,6 +127,22 @@ const MODULE_OPTIONS = ['Part', 'Lining', 'Hood', 'Front', 'Backsleeve', 'Join',
         const SHEET_COLORS = ['blue', 'violet', 'teal', 'orange', 'pink', 'lime', 'sky', 'fuchsia'];
         const SHEET_ICONS = ['table-2', 'clipboard-list', 'layers', 'bar-chart-3', 'file-text', 'package', 'scissors', 'factory'];
 
+        // Aturan kolom berdasarkan judul kolom (tidak peka huruf besar/kecil). Dipakai juga oleh server (api/_sheets.js) -> samakan.
+        //  - Engineering / Request By  : otomatis nama user yang sedang login (read-only)
+        //  - Pre-layout / PP Approval / Overline Status : dropdown Done, In Progress, Pending, Not Started, N/A
+        //  - Chief Sample Status       : dropdown O / X
+        const USER_COL_RE = /^\s*(engineering|request[\s_-]*by)\s*$/i;
+        const PROGRESS_COL_RE = /^\s*(pre[\s_-]*layout|pp[\s_-]*approval|overline)[\s_-]*status\s*$/i;
+        const CHIEF_COL_RE = /^\s*chief[\s_-]*sample[\s_-]*status\s*$/i;
+
+        function refineField(f) {
+            const k = String(f.key);
+            if (USER_COL_RE.test(k)) return Object.assign({}, f, { type: 'user' });
+            if (PROGRESS_COL_RE.test(k)) return Object.assign({}, f, { type: 'select', options: PROGRESS_STATUSES, defaultValue: 'Not Started', badge: 'progress' });
+            if (CHIEF_COL_RE.test(k)) return Object.assign({}, f, { type: 'select', options: CHIEF_SAMPLE_OPTIONS, defaultValue: 'X', badge: 'chief' });
+            return f;
+        }
+
         // Tebak tipe isian dari nama kolom (judul kolom di spreadsheet)
         function inferField(col) {
             const label = String(col);
@@ -142,13 +160,13 @@ const MODULE_OPTIONS = ['Part', 'Lining', 'Hood', 'Front', 'Backsleeve', 'Join',
             if (legacy) {
                 // Sheet bawaan: pertahankan tampilan & isian khusus; kolom tambahan dari spreadsheet ikut ditambahkan
                 const extra = cols.filter(c => !legacy.columns.includes(c));
-                if (!extra.length) return legacy;
+                if (!extra.length) return Object.assign({}, legacy, { fields: legacy.fields.map(refineField) });
                 return Object.assign({}, legacy, {
                     columns: legacy.columns.concat(extra),
-                    fields: legacy.fields.concat(extra.map(inferField))
+                    fields: legacy.fields.concat(extra.map(inferField)).map(refineField)
                 });
             }
-            const fields = cols.map(inferField);
+            const fields = cols.map(inferField).map(refineField);
             const dateCol = fields.find(f => f.type === 'date');
             return {
                 sheetName: cfg.title,

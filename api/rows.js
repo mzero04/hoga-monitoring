@@ -2,7 +2,7 @@ const { isValidKey, getClient, toClientRow, sendError } = require('./_supabase')
 const { isConfigured, pushUpsert, pushDelete } = require('./_sheet');
 const { requireUser } = require('./_auth');
 const { nextNoFromDb, renumber } = require('./_numbering');
-const { loadConfigs, noColumn } = require('./_sheets');
+const { loadConfigs, noColumn, userColumns } = require('./_sheets');
 const { STATUSES, DEFAULT_STATUS, currentStatus, logStatus, latestStatusMeta } = require('./_status');
 
 function cleanRow(row) {
@@ -67,6 +67,7 @@ module.exports = async (req, res) => {
       if (sheet_key === '3d_attachment' && !STATUSES.includes(clean.Status)) clean.Status = DEFAULT_STATUS;
       const noKey = noColumn(cfg.columns);
       if (noKey) clean[noKey] = await nextNoFromDb(supabase, sheet_key, noKey); // nomor otomatis, isian klien diabaikan
+      userColumns(cfg.columns).forEach((k) => { clean[k] = who; }); // Engineering / Request By = user yang login
 
       const { data, error } = await supabase
         .from('monitoring_rows')
@@ -102,6 +103,8 @@ module.exports = async (req, res) => {
       const { data: cur } = await supabase
         .from('monitoring_rows').select('data').eq('id', id).eq('sheet_key', sheet_key).maybeSingle();
       if (noKey && cur && cur.data && cur.data[noKey] !== undefined) clean[noKey] = cur.data[noKey];
+      // Engineering / Request By: pertahankan pembuat semula; bila kosong isi dengan user yang login
+      userColumns(cfg.columns).forEach((k) => { clean[k] = (cur && cur.data && cur.data[k]) || who; });
       let before = null;
       if (sheet_key === '3d_attachment') {
         const { data: old } = await supabase

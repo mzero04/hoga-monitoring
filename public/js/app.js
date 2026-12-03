@@ -395,6 +395,72 @@ function getFilteredRows(sheetKey) {
     return rows.filter(row => matchesLineFilter(row, sheetKey) && matchesDateFilter(row, sheetKey) && matchesSearchFilter(row));
 }
 
+/* ---------------- Sort tanggal per halaman ---------------- */
+// Tiap sheet punya urutan sendiri: { field: 'Tanggal', dir: 'desc' | 'asc' }, tersimpan per browser. Tanpa entri = urutan asli.
+let sheetSort = {};
+try { sheetSort = JSON.parse(localStorage.getItem('hoga_sheet_sort') || '{}') || {}; } catch (e) { sheetSort = {}; }
+
+function dateFieldsOf(sheetKey) {
+    const cfg = SHEET_CONFIG[sheetKey];
+    return cfg ? cfg.fields.filter(f => f.type === 'date') : [];
+}
+
+function getSortedRows(sheetKey) {
+    const rows = getFilteredRows(sheetKey);
+    const s = sheetSort[sheetKey];
+    if (!s || !dateFieldsOf(sheetKey).some(f => f.key === s.field)) return rows;
+    const mul = s.dir === 'asc' ? 1 : -1;
+    return rows
+        .map((r, i) => ({ r, i, d: normDate(r[s.field]) }))
+        .sort((a, b) => {
+            if (!a.d && !b.d) return a.i - b.i;
+            if (!a.d) return 1;   // baris tanpa tanggal selalu di bawah
+            if (!b.d) return -1;
+            return a.d === b.d ? a.i - b.i : (a.d < b.d ? -mul : mul);
+        })
+        .map(x => x.r);
+}
+
+function setSheetSort(sheetKey, field, dir) {
+    if (field && dir) sheetSort[sheetKey] = { field, dir }; else delete sheetSort[sheetKey];
+    try { localStorage.setItem('hoga_sheet_sort', JSON.stringify(sheetSort)); } catch (e) { /* abaikan */ }
+    currentPage = 1;
+    renderAll();
+}
+
+function changeSheetSort() {
+    const v = document.getElementById('sheet-sort').value;
+    if (!v) return setSheetSort(currentTab, null, null);
+    const i = v.lastIndexOf('|');
+    setSheetSort(currentTab, v.slice(0, i), v.slice(i + 1));
+}
+
+// Klik judul kolom tanggal: terbaru -> terlama -> urutan asli
+function toggleDateSort(field) {
+    const s = sheetSort[currentTab];
+    if (!s || s.field !== field) return setSheetSort(currentTab, field, 'desc');
+    if (s.dir === 'desc') return setSheetSort(currentTab, field, 'asc');
+    return setSheetSort(currentTab, null, null);
+}
+
+function renderSortControl(sheetKey) {
+    const wrap = document.getElementById('sheet-sort-wrap');
+    const sel = document.getElementById('sheet-sort');
+    if (!wrap || !sel) return;
+    const dfs = dateFieldsOf(sheetKey);
+    if (!dfs.length) { wrap.classList.add('hidden'); wrap.classList.remove('flex'); return; }
+    wrap.classList.remove('hidden'); wrap.classList.add('flex');
+    const cur = sheetSort[sheetKey];
+    let html = `<option value="">Urutan asli</option>`;
+    dfs.forEach(f => {
+        ['desc', 'asc'].forEach(dir => {
+            const on = cur && cur.field === f.key && cur.dir === dir;
+            html += `<option value="${escapeAttr(f.key)}|${dir}" ${on ? 'selected' : ''}>${escapeHtml(f.label)}: ${dir === 'desc' ? 'Terbaru → Terlama' : 'Terlama → Terbaru'}</option>`;
+        });
+    });
+    sel.innerHTML = html;
+}
+
 // 6. MAIN RENDER ORCHESTRATOR
 function renderAll() {
     updateTabBadges();
@@ -661,7 +727,8 @@ function renderOverviewDashboard() {
 // 8. SHEET TABLE RENDERING
 function renderSheetTable(sheetKey) {
     const config = SHEET_CONFIG[sheetKey];
-    const filteredRows = getFilteredRows(sheetKey);
+    const filteredRows = getSortedRows(sheetKey);
+    renderSortControl(sheetKey);
 
     document.getElementById('sheet-title').textContent = config.title;
     document.getElementById('sheet-subtitle').textContent = config.subtitle;
@@ -675,7 +742,15 @@ function renderSheetTable(sheetKey) {
     const thead = document.getElementById('table-head');
     thead.innerHTML = `
         <tr>
-            ${config.columns.map(col => `<th class="px-3.5 py-3 whitespace-nowrap border-b border-slate-700 bg-slate-900">${escapeHtml(col)}</th>`).join('')}
+            ${config.columns.map(col => {
+                const isDate = dateFieldsOf(sheetKey).some(f => f.key === col);
+                if (!isDate) return `<th class="px-3.5 py-3 whitespace-nowrap border-b border-slate-700 bg-slate-900">${escapeHtml(col)}</th>`;
+                const s = sheetSort[sheetKey];
+                const arrow = s && s.field === col ? (s.dir === 'asc' ? '▲' : '▼') : '↕';
+                return `<th class="px-3.5 py-3 whitespace-nowrap border-b border-slate-700 bg-slate-900">
+                    <button type="button" onclick="toggleDateSort('${escapeAttr(col)}')" title="Klik untuk urutkan berdasarkan ${escapeAttr(col)}"
+                            class="inline-flex items-center gap-1 hover:text-sky-300 transition ${s && s.field === col ? 'text-sky-300' : ''}">${escapeHtml(col)} <span class="text-[10px] opacity-80">${arrow}</span></button></th>`;
+            }).join('')}
             <th class="px-3.5 py-3 text-right whitespace-nowrap border-b border-slate-700 bg-slate-900">Aksi</th>
         </tr>
     `;
@@ -821,6 +896,10 @@ function formatCellContent(sheetKey, col, val, row) {
         `;
     }
 
+    if (STATUS_BADGE_COLS(sheetKey, col)) {
+        return renderBadgeStatus(col, strVal);
+    }
+
     if (col === 'Opini Technisi') {
         const isOk = strVal.toLowerCase().includes('ok');
         const cls = isOk
@@ -872,6 +951,26 @@ function formatCellContent(sheetKey, col, val, row) {
     return `<span class="whitespace-nowrap">${escapeHtml(strVal)}</span>`;
 }
 
+// Badge berwarna untuk kolom status (Pre-layout / PP Approval / Overline / Chief Sample)
+function STATUS_BADGE_COLS(sheetKey, col) {
+    const f = (SHEET_CONFIG[sheetKey] && SHEET_CONFIG[sheetKey].fields || []).find(x => x.key === col);
+    return !!(f && f.badge);
+}
+function renderBadgeStatus(col, v) {
+    if (!v) return '<span class="text-slate-300">-</span>';
+    const map = {
+        'Done': 'bg-emerald-50 text-emerald-700 border-emerald-200',
+        'In Progress': 'bg-blue-50 text-blue-700 border-blue-200',
+        'Pending': 'bg-amber-50 text-amber-700 border-amber-200',
+        'Not Started': 'bg-slate-100 text-slate-600 border-slate-200',
+        'N/A': 'bg-zinc-50 text-zinc-400 border-zinc-200',
+        'O': 'bg-emerald-50 text-emerald-700 border-emerald-200',
+        'X': 'bg-rose-50 text-rose-700 border-rose-200'
+    };
+    const cls = map[v] || 'bg-slate-50 text-slate-600 border-slate-200';
+    return `<span class="inline-flex items-center px-2.5 py-0.5 text-xs font-bold border rounded-full whitespace-nowrap ${cls}">${escapeHtml(v)}</span>`;
+}
+
 // 9. ADD / EDIT / DELETE ROW CRUD
 function openRowModal(editIndex) {
     if (currentTab === 'overview') return;
@@ -909,6 +1008,20 @@ function openRowModal(editIndex) {
         const wrapCls = isWide ? 'sm:col-span-2' : '';
         const reqStar = field.required ? '<span class="text-rose-500"> *</span>' : '';
 
+        if (field.type === 'user') {
+            // Otomatis = user yang sedang login. Saat edit, nama pembuat semula dipertahankan (kecuali kosong).
+            const who = (currentUser && (currentUser.name || currentUser.username)) || '';
+            const val = (isEdit && existingRow[field.key]) ? existingRow[field.key] : who;
+            return `
+                <div class="${wrapCls}">
+                    <label class="block text-xs font-bold text-slate-700 mb-1">${escapeHtml(field.label)} <span class="font-normal text-slate-400">(otomatis)</span></label>
+                    <input type="text" name="${escapeAttr(field.key)}" value="${escapeAttr(String(val))}" readonly tabindex="-1"
+                           title="Diisi otomatis sesuai user yang sedang login"
+                           class="w-full px-3 py-2 text-xs bg-slate-100 border border-slate-200 text-slate-600 rounded-lg cursor-not-allowed outline-none">
+                </div>
+            `;
+        }
+
         if (field.type === 'line') {
             let optionsHtml = '';
             for (let i = 1; i <= 32; i++) {
@@ -928,6 +1041,7 @@ function openRowModal(editIndex) {
         }
 
         if (field.type === 'select') {
+            if (!isEdit && !defaultVal && field.defaultValue) defaultVal = field.defaultValue;
             const optList = (defaultVal && !field.options.includes(defaultVal)) ? [defaultVal, ...field.options] : field.options;
             const opts = optList.map(opt =>
                 `<option value="${escapeAttr(opt)}" ${defaultVal === opt ? 'selected' : ''}>${escapeHtml(opt)}</option>`
@@ -1174,7 +1288,7 @@ function closeStatusModal() {
 function exportCurrentCSV() {
     const targetKey = currentTab === 'overview' ? 'balance_hangtag' : currentTab;
     const config = SHEET_CONFIG[targetKey];
-    const rows = getFilteredRows(targetKey);
+    const rows = getSortedRows(targetKey);
 
     if (rows.length === 0) {
         showToast('Tidak ada data untuk diekspor.');
