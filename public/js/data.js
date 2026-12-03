@@ -4,7 +4,7 @@ const ATTACHMENT_STATUSES = ['Waiting Approval', 'In Progress', 'Done'];
 const MODULE_OPTIONS = ['Part', 'Lining', 'Hood', 'Front', 'Backsleeve', 'Join', 'Assembly'];
 
 // 1. SCHEMA DEFINITION FOR ALL 5 SHEETS
-        const SHEET_CONFIG = {
+        const LEGACY_SHEET_CONFIG = {
             '3d_attachment': {
                 sheetName: '3D Attachment',
                 title: '3D Attachment Requests',
@@ -74,6 +74,7 @@ const MODULE_OPTIONS = ['Part', 'Lining', 'Hood', 'Front', 'Backsleeve', 'Join',
             },
             'line_balancing': {
                 sheetName: 'Line Balancing Monitoring',
+                navLabel: 'Line Balancing', // teks di menu sidebar
                 title: 'Line Balancing Monitoring',
                 subtitle: 'Identifikasi bottleneck operator, output per module, issue lapangan & corrective action',
                 icon: 'git-merge',
@@ -116,6 +117,50 @@ const MODULE_OPTIONS = ['Part', 'Lining', 'Hood', 'Front', 'Backsleeve', 'Join',
                 ]
             }
         };
+
+        // Konfigurasi aktif. Awalnya = 5 sheet bawaan; setelah /api/rows dimuat, diganti mengikuti tab Google Spreadsheet
+        // (lihat applySheetConfigs di app.js). Sheet baru dibangun otomatis oleh buildSheetConfig.
+        let SHEET_CONFIG = Object.assign({}, LEGACY_SHEET_CONFIG);
+
+        const SHEET_COLORS = ['blue', 'violet', 'teal', 'orange', 'pink', 'lime', 'sky', 'fuchsia'];
+        const SHEET_ICONS = ['table-2', 'clipboard-list', 'layers', 'bar-chart-3', 'file-text', 'package', 'scissors', 'factory'];
+
+        // Tebak tipe isian dari nama kolom (judul kolom di spreadsheet)
+        function inferField(col) {
+            const label = String(col);
+            if (/^no\.?$/i.test(label.trim())) return { key: label, label, type: 'number', required: false };
+            if (/^line$/i.test(label.trim())) return { key: label, label, type: 'line', required: false };
+            if (/^module$/i.test(label.trim())) return { key: label, label, type: 'select', options: MODULE_OPTIONS, required: false };
+            if (/tanggal|date|tgl/i.test(label)) return { key: label, label, type: 'date', required: false };
+            return { key: label, label, type: 'text', required: false };
+        }
+
+        // cfg = { sheet_key, title, columns[], position } dari server
+        function buildSheetConfig(cfg, index) {
+            const legacy = LEGACY_SHEET_CONFIG[cfg.sheet_key];
+            const cols = Array.isArray(cfg.columns) ? cfg.columns : [];
+            if (legacy) {
+                // Sheet bawaan: pertahankan tampilan & isian khusus; kolom tambahan dari spreadsheet ikut ditambahkan
+                const extra = cols.filter(c => !legacy.columns.includes(c));
+                if (!extra.length) return legacy;
+                return Object.assign({}, legacy, {
+                    columns: legacy.columns.concat(extra),
+                    fields: legacy.fields.concat(extra.map(inferField))
+                });
+            }
+            const fields = cols.map(inferField);
+            const dateCol = fields.find(f => f.type === 'date');
+            return {
+                sheetName: cfg.title,
+                title: cfg.title,
+                subtitle: 'Sheet dari Google Spreadsheet (tab "' + cfg.title + '")',
+                icon: SHEET_ICONS[index % SHEET_ICONS.length],
+                color: SHEET_COLORS[index % SHEET_COLORS.length],
+                dateField: dateCol ? dateCol.key : null, // null = sheet tanpa kolom tanggal, tidak ikut filter tanggal
+                columns: cols.slice(),
+                fields
+            };
+        }
 
         // 2. REALISTIC INITIAL SAMPLE DATA (HOGA B GARMENT MANUFACTURING)
         const DEFAULT_DATA = {

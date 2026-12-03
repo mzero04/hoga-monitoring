@@ -87,68 +87,10 @@
             <!-- Group 2: Action Plan Sheets -->
             <div class="space-y-1">
                 <div class="sidebar-section-label px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                    Monitoring Sheets (5)
+                    Monitoring Sheets (<span id="sheet-count">5</span>)
                 </div>
 
-                <button onclick="switchTab('3d_attachment')" data-tab="3d_attachment"
-                        class="tab-btn relative w-full group flex items-center justify-between px-3 py-2.5 text-xs sm:text-[13px] font-medium rounded-xl text-slate-400 hover:text-white hover:bg-slate-800/80 transition">
-                    <div class="flex items-center gap-3 min-w-0">
-                        <i data-lucide="box" class="w-4 h-4 shrink-0 text-purple-400"></i>
-                        <span class="sidebar-text truncate">3D Attachment</span>
-                    </div>
-                    <span id="badge-3d_attachment" class="sidebar-badge px-2 py-0.5 text-[10px] font-bold rounded-full bg-slate-800 text-slate-300 border border-slate-700">0</span>
-                    <span class="sidebar-tooltip fixed left-20 z-50 px-2.5 py-1.5 text-xs font-semibold text-white bg-slate-800 border border-slate-700 rounded-lg shadow-lg whitespace-nowrap pointer-events-none">
-                        3D Attachment
-                    </span>
-                </button>
-
-                <button onclick="switchTab('attachment_monitoring')" data-tab="attachment_monitoring"
-                        class="tab-btn relative w-full group flex items-center justify-between px-3 py-2.5 text-xs sm:text-[13px] font-medium rounded-xl text-slate-400 hover:text-white hover:bg-slate-800/80 transition">
-                    <div class="flex items-center gap-3 min-w-0">
-                        <i data-lucide="wrench" class="w-4 h-4 shrink-0 text-cyan-400"></i>
-                        <span class="sidebar-text truncate">Attachment Monitoring</span>
-                    </div>
-                    <span id="badge-attachment_monitoring" class="sidebar-badge px-2 py-0.5 text-[10px] font-bold rounded-full bg-slate-800 text-slate-300 border border-slate-700">0</span>
-                    <span class="sidebar-tooltip fixed left-20 z-50 px-2.5 py-1.5 text-xs font-semibold text-white bg-slate-800 border border-slate-700 rounded-lg shadow-lg whitespace-nowrap pointer-events-none">
-                        Attachment Monitoring
-                    </span>
-                </button>
-
-                <button onclick="switchTab('balance_hangtag')" data-tab="balance_hangtag"
-                        class="tab-btn relative w-full group flex items-center justify-between px-3 py-2.5 text-xs sm:text-[13px] font-medium rounded-xl text-slate-400 hover:text-white hover:bg-slate-800/80 transition">
-                    <div class="flex items-center gap-3 min-w-0">
-                        <i data-lucide="tag" class="w-4 h-4 shrink-0 text-emerald-400"></i>
-                        <span class="sidebar-text truncate">Balance Hangtag</span>
-                    </div>
-                    <span id="badge-balance_hangtag" class="sidebar-badge px-2 py-0.5 text-[10px] font-bold rounded-full bg-slate-800 text-slate-300 border border-slate-700">0</span>
-                    <span class="sidebar-tooltip fixed left-20 z-50 px-2.5 py-1.5 text-xs font-semibold text-white bg-slate-800 border border-slate-700 rounded-lg shadow-lg whitespace-nowrap pointer-events-none">
-                        Balance Hangtag
-                    </span>
-                </button>
-
-                <button onclick="switchTab('line_balancing')" data-tab="line_balancing"
-                        class="tab-btn relative w-full group flex items-center justify-between px-3 py-2.5 text-xs sm:text-[13px] font-medium rounded-xl text-slate-400 hover:text-white hover:bg-slate-800/80 transition">
-                    <div class="flex items-center gap-3 min-w-0">
-                        <i data-lucide="git-merge" class="w-4 h-4 shrink-0 text-amber-400"></i>
-                        <span class="sidebar-text truncate">Line Balancing</span>
-                    </div>
-                    <span id="badge-line_balancing" class="sidebar-badge px-2 py-0.5 text-[10px] font-bold rounded-full bg-slate-800 text-slate-300 border border-slate-700">0</span>
-                    <span class="sidebar-tooltip fixed left-20 z-50 px-2.5 py-1.5 text-xs font-semibold text-white bg-slate-800 border border-slate-700 rounded-lg shadow-lg whitespace-nowrap pointer-events-none">
-                        Line Balancing Monitoring
-                    </span>
-                </button>
-
-                <button onclick="switchTab('defect_monitoring')" data-tab="defect_monitoring"
-                        class="tab-btn relative w-full group flex items-center justify-between px-3 py-2.5 text-xs sm:text-[13px] font-medium rounded-xl text-slate-400 hover:text-white hover:bg-slate-800/80 transition">
-                    <div class="flex items-center gap-3 min-w-0">
-                        <i data-lucide="alert-triangle" class="w-4 h-4 shrink-0 text-rose-400"></i>
-                        <span class="sidebar-text truncate">Defect Monitoring</span>
-                    </div>
-                    <span id="badge-defect_monitoring" class="sidebar-badge px-2 py-0.5 text-[10px] font-bold rounded-full bg-slate-800 text-slate-300 border border-slate-700">0</span>
-                    <span class="sidebar-tooltip fixed left-20 z-50 px-2.5 py-1.5 text-xs font-semibold text-white bg-slate-800 border border-slate-700 rounded-lg shadow-lg whitespace-nowrap pointer-events-none">
-                        Defect Monitoring
-                    </span>
-                </button>
+                <div id="sheet-nav" class="space-y-1"></div>
             </div>
         </div>
 

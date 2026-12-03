@@ -20,6 +20,9 @@ function getClient() {
   return client;
 }
 
+const KEY_RE = /^[a-z0-9_]{1,60}$/;
+const isValidKey = (k) => typeof k === 'string' && KEY_RE.test(k);
+
 function toClientRow(r) {
   return { _id: r.id, ...(r.data || {}) };
 }
@@ -28,4 +31,4 @@ function sendError(res, status, message) {
   res.status(status).json({ status: 'error', message });
 }
 
-module.exports = { SHEET_KEYS, getClient, toClientRow, sendError };
+module.exports = { SHEET_KEYS, isValidKey, getClient, toClientRow, sendError };

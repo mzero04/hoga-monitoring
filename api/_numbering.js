@@ -1,20 +1,12 @@
 // Penomoran otomatis kolom "No" / "No.": diisi server (user tidak bisa mengisi/mengubahnya),
 // berurutan 1..n per sheet dan dirapikan lagi setiap ada baris yang dihapus.
 
-const NO_KEY = {
-  '3d_attachment': 'No',
-  'attachment_monitoring': 'No',
-  'balance_hangtag': 'No.',
-  'line_balancing': 'No',
-  'defect_monitoring': 'No.'
-};
-
 const isBlank = (v) => v === undefined || v === null || String(v).trim() === '';
 const num = (v) => (Number.isFinite(Number(v)) && !isBlank(v) ? Number(v) : null);
 
 // Nomor berikutnya = nomor terbesar yang ada + 1
-function nextNumber(rows, sheetKey) {
-  const key = NO_KEY[sheetKey];
+function nextNumber(rows, key) {
+  if (!key) return null;
   let max = 0;
   rows.forEach((r) => {
     const n = num(r.data && r.data[key]);
@@ -23,16 +15,17 @@ function nextNumber(rows, sheetKey) {
   return Math.max(max, rows.length) + 1;
 }
 
-async function nextNoFromDb(supabase, sheetKey) {
+async function nextNoFromDb(supabase, sheetKey, noKey) {
+  if (!noKey) return null;
   const { data, error } = await supabase
     .from('monitoring_rows').select('id, data').eq('sheet_key', sheetKey).limit(10000);
   if (error) throw error;
-  return nextNumber(data || [], sheetKey);
+  return nextNumber(data || [], noKey);
 }
 
 // Urutkan ulang 1..n (urut nomor lama, lalu id). Hanya baris yang nomornya berubah yang diperbarui.
-async function renumber(supabase, sheetKey) {
-  const key = NO_KEY[sheetKey];
+async function renumber(supabase, sheetKey, key) {
+  if (!key) return 0;
   const { data, error } = await supabase
     .from('monitoring_rows').select('id, data').eq('sheet_key', sheetKey).limit(10000);
   if (error) throw error;
@@ -54,4 +47,4 @@ async function renumber(supabase, sheetKey) {
   return changed.length;
 }
 
-module.exports = { NO_KEY, nextNumber, nextNoFromDb, renumber };
+module.exports = { nextNumber, nextNoFromDb, renumber };

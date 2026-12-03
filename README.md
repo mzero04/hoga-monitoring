@@ -109,6 +109,17 @@ Setelah itu tambah user lain lewat **Kelola User**. `ADMIN_USERNAME` / `ADMIN_PA
    - **Izin Apps Script** belum diberikan: jalankan fungsi `installTriggers` sekali dari editor dan setujui izinnya.
    - **Sinkron pertama dengan sheet berisi banyak baris**: Apps Script masih bekerja di latar belakang meski aplikasi sudah menyerah (45 detik). Tunggu 1-2 menit, lalu muat ulang. Di editor Apps Script, menu **Executions** menunjukkan lama dan status tiap proses.
 
+## Sheet dinamis (Jalan B): tab baru di spreadsheet otomatis muncul di aplikasi
+
+- Setiap **tab** di Google Spreadsheet (yang tidak tersembunyi dan namanya **tidak diawali `_`**) menjadi menu, tabel, dan form di aplikasi. Baris 1 tab = judul kolom.
+- Sinkronisasi (tiap 1 menit atau tombol Sync) mengirim daftar tab + judul kolom ke server (tabel `sheet_configs`), lalu aplikasi menampilkannya setelah refresh.
+- Lima tab bawaan dikenali dari namanya (3D Attachment, Attachment Monitoring, Balance Hangtag, Line Balancing Monitoring, Defect Monitoring) dan tetap memakai tampilan khusus (status 3D, rumus Balance, dll.). Kolom tambahan di tab bawaan ikut muncul sebagai isian teks.
+- Tipe isian tab baru ditebak dari judul kolom: `No`/`No.` otomatis, `Line` dropdown B01-B32, `Module` dropdown, judul berisi `Tanggal`/`Date`/`Tgl` = tanggal, lainnya teks. Tab tanpa kolom tanggal tidak ikut filter tanggal.
+- Aturan: judul kolom di baris 1 harus unik (tab dengan judul ganda dilewati dan muncul di peringatan sync); kolom tanpa judul tidak disentuh; maksimal 30 tab dan 60 kolom per tab.
+- Mengganti nama tab aman (dilacak lewat gid tab). Menghapus / menyembunyikan tab hanya menyembunyikannya dari aplikasi; data di database tetap ada.
+- **Wajib sekali**: jalankan `supabase/migration_sheet_dinamis.sql` di Supabase SQL Editor, tempel `apps-script/Code.gs` terbaru + Deploy > Manage deployments > New version, redeploy Vercel.
+- Halaman Overview tetap menampilkan kartu untuk 5 sheet bawaan; sheet baru diakses lewat menu samping.
+
 ## Jalankan lokal (opsional)
 ```bash
 npm install
