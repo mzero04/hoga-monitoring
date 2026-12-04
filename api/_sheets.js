@@ -14,9 +14,11 @@ const MAX_TABS = 30;
 const MAX_COLS = 60;
 
 const isValidKey = (k) => typeof k === 'string' && KEY_RE.test(k);
-// Kolom yang diisi otomatis dengan nama user yang login (harus sama dengan USER_COL_RE di public/js/data.js)
-const USER_COL_RE = /^\s*(engineering|request[\s_-]*by)\s*$/i;
-const userColumns = (columns) => (columns || []).filter((c) => USER_COL_RE.test(String(c)));
+// Kolom yang diisi otomatis dengan nama user yang login.
+// Daftar ini HARUS sama dengan KOLOM_USER di public/js/data.js (tidak peka huruf besar/kecil; spasi/_/- dianggap sama).
+const USER_COLUMN_NAMES = ['engineering', 'engineer', 'request by', 'requested by', 'requester', 'requestor'];
+const normCol = (s) => String(s).toLowerCase().replace(/\([^)]*\)/g, ' ').replace(/[\s_-]+/g, ' ').trim();
+const userColumns = (columns) => (columns || []).filter((c) => USER_COLUMN_NAMES.includes(normCol(c)));
 const noColumn = (columns) => (columns || []).find((c) => /^no\.?$/i.test(String(c).trim())) || null;
 
 // Daftar sheet aktif. Bila tabel belum ada / kosong -> pakai 5 sheet bawaan.
