@@ -127,13 +127,26 @@ const MODULE_OPTIONS = ['Part', 'Lining', 'Hood', 'Front', 'Backsleeve', 'Join',
         const SHEET_COLORS = ['blue', 'violet', 'teal', 'orange', 'pink', 'lime', 'sky', 'fuchsia'];
         const SHEET_ICONS = ['table-2', 'clipboard-list', 'layers', 'bar-chart-3', 'file-text', 'package', 'scissors', 'factory'];
 
-        // Aturan kolom berdasarkan judul kolom (tidak peka huruf besar/kecil). Dipakai juga oleh server (api/_sheets.js) -> samakan.
-        //  - Engineering / Request By  : otomatis nama user yang sedang login (read-only)
-        //  - Pre-layout / PP Approval / Overline Status : dropdown Done, In Progress, Pending, Not Started, N/A
-        //  - Chief Sample Status       : dropdown O / X
-        const USER_COL_RE = /^\s*(engineering|request[\s_-]*by)\s*$/i;
-        const PROGRESS_COL_RE = /^\s*(pre[\s_-]*layout|pp[\s_-]*approval|overline)[\s_-]*status\s*$/i;
-        const CHIEF_COL_RE = /^\s*chief[\s_-]*sample[\s_-]*status\s*$/i;
+        // ====================================================================================
+        // PENGATURAN KOLOM OTOMATIS  (ubah di sini bila judul kolom di spreadsheet berbeda)
+        // Pencocokan memakai judul kolom, tidak peka huruf besar/kecil. Spasi, "_" dan "-" dianggap sama.
+        // Boleh diikuti keterangan dalam kurung, mis. "Request By (IE / SPV)".
+        //
+        // 1) KOLOM_USER   : diisi otomatis nama user yang login, tidak bisa diketik.
+        //    Tambahkan nama lain bila perlu, mis. 'pic' atau 'dibuat oleh'.
+        // 2) KOLOM_STATUS : dropdown Done / In Progress / Pending / Not Started / N/A
+        // 3) KOLOM_CHIEF  : dropdown O / X
+        // PENTING: daftar KOLOM_USER juga ada di api/_sheets.js (USER_COLUMN_NAMES) -> samakan keduanya.
+        // ====================================================================================
+        const KOLOM_USER = ['engineering', 'engineer', 'request by', 'requested by', 'requester', 'requestor'];
+        const KOLOM_STATUS = ['pre-layout status', 'pp approval status', 'overline status'];
+        const KOLOM_CHIEF = ['chief sample status'];
+
+        const normCol = (s) => String(s).toLowerCase().replace(/\([^)]*\)/g, ' ').replace(/[\s_-]+/g, ' ').trim();
+        const inCols = (list, key) => list.map(normCol).includes(normCol(key));
+        const USER_COL_RE = { test: (k) => inCols(KOLOM_USER, k) };
+        const PROGRESS_COL_RE = { test: (k) => inCols(KOLOM_STATUS, k) };
+        const CHIEF_COL_RE = { test: (k) => inCols(KOLOM_CHIEF, k) };
 
         function refineField(f) {
             const k = String(f.key);
