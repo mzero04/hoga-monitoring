@@ -4,9 +4,7 @@ const ATTACHMENT_STATUSES = ['Waiting Approval', 'In Progress', 'Done'];
 // Pabrik & jumlah line per pabrik. Ubah di sini bila ada pabrik baru atau jumlah line berubah.
 // Kode line = huruf pabrik + nomor 2 digit, mis. A01..A32, B01..B32, D01..D08.
 const FACTORIES = [
-    { code: 'A', name: 'Factory A', lines: 32 },
-    { code: 'B', name: 'Factory B', lines: 32 },
-    { code: 'D', name: 'Factory D', lines: 8 }
+    { code: 'B', name: 'Factory B', lines: 32 }
 ];
 function lineCodes(factoryCode) {
     const out = [];
