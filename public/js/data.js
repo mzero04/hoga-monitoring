@@ -15,6 +15,14 @@ function lineCodes(factoryCode) {
     });
     return out;
 }
+// Kolom yang diisi OTOMATIS dengan nama user yang login (tidak bisa diketik di form).
+// Daftar ini HARUS sama dengan USER_COLUMN_NAMES di api/_sheets.js (tidak peka huruf besar/kecil;
+// spasi/_/- dianggap sama; teks dalam kurung diabaikan, mis. "Request By (IE)" = "request by").
+const KOLOM_USER = ['engineering', 'engineer', 'request by', 'requested by', 'requester', 'requestor'];
+function isUserColumn(label) {
+    const n = String(label).toLowerCase().replace(/\([^)]*\)/g, ' ').replace(/[\s_-]+/g, ' ').trim();
+    return KOLOM_USER.includes(n);
+}
 const MODULE_OPTIONS = ['Part', 'Lining', 'Hood', 'Front', 'Backsleeve', 'Join', 'Assembly'];
 
 // 1. SCHEMA DEFINITION FOR ALL 5 SHEETS
@@ -31,7 +39,7 @@ const MODULE_OPTIONS = ['Part', 'Lining', 'Hood', 'Front', 'Backsleeve', 'Join',
                     { key: 'No', label: 'No', type: 'number', required: true },
                     { key: 'Tanggal', label: 'Tanggal', type: 'date', required: true },
                     { key: 'Line', label: 'Line', type: 'line', required: true },
-                    { key: 'Request By', label: 'Request By (IE / SPV)', type: 'text', required: true },
+                    { key: 'Request By', label: 'Request By', type: 'text', required: false },
                     { key: 'Jenis Attachment', label: 'Jenis Attachment', type: 'text', required: true },
                     { key: 'Qty', label: 'Qty (Pcs)', type: 'number', required: true },
                     { key: 'Status', label: 'Status', type: 'select', options: ATTACHMENT_STATUSES, required: true }
