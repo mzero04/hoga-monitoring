@@ -13,6 +13,13 @@ let dateTo = '';
 let searchQuery = '';
 let sheetSyncEnabled = false;
 
+// Ikon bersifat dekoratif; gangguan CDN tidak boleh menghentikan pemuatan data.
+function refreshIcons() {
+    try {
+        if (window.lucide && typeof window.lucide.createIcons === 'function') window.lucide.createIcons();
+    } catch (error) { console.warn('Gagal memuat ikon:', error); }
+}
+
 // 4. INITIALIZATION
 document.addEventListener('DOMContentLoaded', async () => {
     if (!(await loadCurrentUser())) return; // belum login -> dialihkan ke /login
@@ -22,7 +29,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     Object.keys(SHEET_CONFIG).forEach(k => (appData[k] = []));
     renderSheetNav();
     renderAll();
-    lucide.createIcons();
+    refreshIcons();
     await loadAppData(true);
     // Ambil perubahan yang masuk dari Google Sheet / pengguna lain tiap 60 detik
     setInterval(() => {
@@ -77,7 +84,7 @@ function renderSheetNav() {
         </button>`;
     }).join('');
     refreshTabHighlight();
-    if (window.lucide) lucide.createIcons();
+    refreshIcons();
 }
 
 function refreshTabHighlight() {
@@ -155,24 +162,36 @@ function toggleSidebar(forceMobileState) {
 
 // ---- API helper (Vercel serverless -> Supabase) ----
 async function api(path, options = {}) {
-    // background: true = refresh otomatis; tidak memperpanjang sesi di server
+    // Batasi pembacaan awal agar permintaan yang menggantung tidak menahan aplikasi.
+    // Operasi tulis tidak dibatalkan agar tidak menimbulkan hasil yang tidak pasti.
     const { background, ...fetchOpts } = options;
-    const res = await fetch(path, {
-        headers: { 'Content-Type': 'application/json', ...(background ? { 'X-Background': '1' } : {}) },
-        ...fetchOpts
-    });
-    let json = null;
-    try { json = await res.json(); } catch (e) { /* non-JSON response */ }
-    if (res.status === 401) {
-        if (!/^\/login/.test(location.pathname)) location.href = '/login?idle=1';
-        throw new Error((json && json.message) || 'Sesi berakhir, silakan login kembali.');
+    const isGet = !fetchOpts.method || fetchOpts.method.toUpperCase() === 'GET';
+    const boundedRead = isGet && (path === '/api/auth' || path === '/api/rows');
+    const controller = boundedRead && !fetchOpts.signal ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 20000) : null;
+    try {
+        const res = await fetch(path, {
+            headers: { 'Content-Type': 'application/json', ...(background ? { 'X-Background': '1' } : {}) },
+            ...fetchOpts,
+            ...(controller ? { signal: controller.signal } : {})
+        });
+        let json = null;
+        try { json = await res.json(); } catch (e) { if (controller && controller.signal.aborted) throw e; }
+        if (res.status === 401) {
+            if (!/^\/login/.test(location.pathname)) location.href = '/login?idle=1';
+            throw new Error((json && json.message) || 'Sesi berakhir, silakan login kembali.');
+        }
+        if (!res.ok || !json || json.status !== 'success') {
+            throw new Error((json && json.message) || 'Permintaan gagal (HTTP ' + res.status + ')');
+        }
+        return json;
+    } catch (e) {
+        if (controller && controller.signal.aborted) throw new Error('Waktu koneksi habis. Periksa internet dan coba lagi.');
+        throw e;
+    } finally {
+        if (timer !== null) clearTimeout(timer);
     }
-    if (!res.ok || !json || json.status !== 'success') {
-        throw new Error((json && json.message) || `Permintaan gagal (HTTP ${res.status})`);
-    }
-    return json;
 }
-
 function touchLastUpdated() {
     const now = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
     document.getElementById('last-updated-text').textContent = `Terakhir diperbarui: Hari ini, ${now} WIB`;
@@ -424,7 +443,7 @@ function renderAll() {
     } else {
         renderSheetTable(currentTab);
     }
-    lucide.createIcons();
+    refreshIcons();
 }
 
 function updateTabBadges() {
@@ -995,7 +1014,7 @@ function openRowModal(editIndex) {
     const modal = document.getElementById('row-modal');
     modal.classList.remove('hidden');
     modal.classList.add('flex');
-    lucide.createIcons();
+    refreshIcons();
 
     // Focus first editable field (skip the "No" field)
     const firstInput = fieldsContainer.querySelectorAll('input, select')[1];
