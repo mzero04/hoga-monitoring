@@ -391,8 +391,11 @@ function normDate(v) {
     return '';
 }
 
-// Ambil satu catatan defect terbesar untuk setiap line setelah filter dashboard diterapkan.
-const TOP_DEFECT_LIMIT = 3;
+// Jumlah defect teratas yang ditampilkan untuk SETIAP line di Dashboard. Ubah angka ini untuk menampilkan lebih/kurang.
+const TOP_DEFECT_PER_LINE = 3;
+
+// Ambil TOP_DEFECT_PER_LINE catatan defect dengan jumlah terbesar untuk setiap line (setelah filter dashboard diterapkan).
+// Urutan: line dengan defect terbesar di atas; di dalam satu line diurutkan dari jumlah terbesar.
 function topDefectsPerLine(rows) {
     const perLine = new Map();
     let skipped = 0;
@@ -403,14 +406,14 @@ function topDefectsPerLine(rows) {
         const rawQty = row['Jumlah Defect'];
         const qty = rawQty === null || rawQty === undefined || String(rawQty).trim() === '' ? NaN : Number(rawQty);
         if (!line || !Number.isFinite(qty) || qty < 0) { skipped++; return; }
-        const date = normDate(row['Tanggal']);
-        const prev = perLine.get(line);
-        if (!prev || qty > prev.qty || (qty === prev.qty && date > prev.date)) {
-            perLine.set(line, { line, qty, date, row });
-        }
+        if (!perLine.has(line)) perLine.set(line, []);
+        perLine.get(line).push({ line, qty, date: normDate(row['Tanggal']), row });
     });
-    const items = [...perLine.values()].sort((a, b) => b.qty - a.qty || a.line.localeCompare(b.line));
-    return { items, skipped };
+    const groups = [...perLine.values()].map(list =>
+        list.sort((a, b) => b.qty - a.qty || (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)).slice(0, TOP_DEFECT_PER_LINE)
+    );
+    groups.sort((a, b) => b[0].qty - a[0].qty || a[0].line.localeCompare(b[0].line));
+    return { items: [].concat(...groups), skipped };
 }
 
 function matchesDateFilter(row, sheetKey) {
