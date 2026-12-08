@@ -4,6 +4,11 @@ const ATTACHMENT_STATUSES = ['Waiting Approval', 'In Progress', 'Done'];
 const PROGRESS_STATUSES = ['Done', 'In Progress', 'Pending', 'Not Started', 'N/A']; // Pre-layout / PP Approval / Overline Status
 const CHIEF_SAMPLE_OPTIONS = ['O', 'X'];                                          // Chief Sample Status
 const MODULE_OPTIONS = ['Part', 'Lining', 'Hood', 'Front', 'Backsleeve', 'Join', 'Assembly'];
+const FACTORIES = [
+    { code: 'A', name: 'Factory A', lines: 32 },
+    { code: 'B', name: 'Factory B', lines: 32 },
+    { code: 'D', name: 'Factory D', lines: 8 }
+];
 
 // 1. SCHEMA DEFINITION FOR ALL 5 SHEETS
         const LEGACY_SHEET_CONFIG = {
