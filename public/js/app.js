@@ -391,6 +391,27 @@ function normDate(v) {
     return '';
 }
 
+// Ambil satu catatan defect terbesar untuk setiap line setelah filter dashboard diterapkan.
+function topDefectsPerLine(rows) {
+    const perLine = new Map();
+    let skipped = 0;
+    rows.forEach(row => {
+        const rawLine = String(row['Line'] ?? '').trim().toUpperCase().replace(/\s+/g, ' ');
+        const match = rawLine.match(/\b([A-Z])\s*0*(\d{1,2})\b/);
+        const line = match ? match[1] + match[2].padStart(2, '0') : rawLine;
+        const rawQty = row['Jumlah Defect'];
+        const qty = rawQty === null || rawQty === undefined || String(rawQty).trim() === '' ? NaN : Number(rawQty);
+        if (!line || !Number.isFinite(qty) || qty < 0) { skipped++; return; }
+        const date = normDate(row['Tanggal']);
+        const prev = perLine.get(line);
+        if (!prev || qty > prev.qty || (qty === prev.qty && date > prev.date)) {
+            perLine.set(line, { line, qty, date, row });
+        }
+    });
+    const items = [...perLine.values()].sort((a, b) => b.qty - a.qty || a.line.localeCompare(b.line));
+    return { items, skipped };
+}
+
 function matchesDateFilter(row, sheetKey) {
     if (!dateFrom && !dateTo) return true;
     const cfg = SHEET_CONFIG[sheetKey];
@@ -621,33 +642,45 @@ function renderOverviewDashboard() {
         }).join('');
     }
 
-    // Top Defect Bars
+    // Top Defect: satu catatan dengan jumlah tertinggi per line.
     const defectBarsEl = document.getElementById('overview-defect-bars');
-    if (rowsDefect.length === 0) {
-        defectBarsEl.innerHTML = `<p class="text-xs text-slate-400 py-6 text-center">Tidak ada data Defect untuk filter ini.</p>`;
+    const { items: topDefects, skipped: skippedDefects } = topDefectsPerLine(rowsDefect);
+    const skippedNote = skippedDefects
+        ? '<p class="text-[11px] text-amber-700">' + skippedDefects + ' baris tidak ditampilkan karena line kosong atau jumlah defect tidak valid.</p>'
+        : '';
+    if (!topDefects.length) {
+        defectBarsEl.innerHTML = '<p class="text-xs text-slate-400 py-6 text-center">Tidak ada data Defect yang valid untuk filter ini.</p>' + skippedNote;
     } else {
-        const sortedDefects = [...rowsDefect].sort((a, b) => (Number(b['Jumlah Defect']) || 0) - (Number(a['Jumlah Defect']) || 0));
-        const maxDef = Math.max(...sortedDefects.map(d => Number(d['Jumlah Defect']) || 1), 1);
-
-        defectBarsEl.innerHTML = sortedDefects.map(d => {
-            const qty = Number(d['Jumlah Defect']) || 0;
-            const widthPct = Math.round((qty / maxDef) * 100);
-            return `
-                <div class="space-y-1">
-                    <div class="flex items-center justify-between text-xs">
-                        <div class="flex items-center gap-1.5 truncate pr-2">
-                            <span class="px-1.5 py-0.5 text-[10px] font-bold bg-rose-100 text-rose-800 rounded">${escapeHtml(d['Line'])}</span>
-                            <span class="font-semibold text-slate-800 truncate">${escapeHtml(d['Defect'])}</span>
-                            <span class="text-slate-400 text-[11px] truncate">(${escapeHtml(d['Proses'])})</span>
-                        </div>
-                        <span class="font-extrabold text-rose-600 shrink-0">${qty} pcs</span>
-                    </div>
-                    <div class="w-full bg-slate-100 rounded-full h-2">
-                        <div class="bg-gradient-to-r from-rose-500 to-amber-500 h-2 rounded-full" style="width: ${widthPct}%"></div>
-                    </div>
-                </div>
-            `;
-        }).join('');
+        defectBarsEl.innerHTML = `
+            <p class="text-[11px] text-slate-500">Satu catatan dengan jumlah tertinggi untuk setiap line.</p>
+            <p class="text-[11px] text-slate-400 sm:hidden">Geser tabel ke samping untuk melihat semua kolom.</p>
+            <div class="overflow-x-auto">
+                <table class="w-full min-w-[560px] border-collapse text-left text-xs" aria-label="Top defect per line">
+                    <thead>
+                        <tr class="border-b border-slate-200 text-[11px] text-slate-500">
+                            <th scope="col" class="py-2 pr-3 font-semibold">Nama Operator</th>
+                            <th scope="col" class="py-2 pr-3 font-semibold">Proses</th>
+                            <th scope="col" class="py-2 pr-3 font-semibold">Defect</th>
+                            <th scope="col" class="py-2 font-semibold text-right whitespace-nowrap">Jumlah Defect</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${topDefects.map(({ line, qty, row }) => `
+                            <tr class="border-b border-slate-100 last:border-0 align-top">
+                                <td class="py-2.5 pr-3 font-semibold text-slate-800">
+                                    ${escapeHtml(String(row['Nama Operator'] ?? '').trim() || '-')}
+                                    <span class="block mt-1 text-[10px] font-bold text-rose-700">Line ${escapeHtml(line)}</span>
+                                </td>
+                                <td class="py-2.5 pr-3 text-slate-600">${escapeHtml(String(row['Proses'] ?? '').trim() || '-')}</td>
+                                <td class="py-2.5 pr-3 text-slate-700">${escapeHtml(String(row['Defect'] ?? '').trim() || '-')}</td>
+                                <td class="py-2.5 text-right font-extrabold text-rose-600 whitespace-nowrap">${qty.toLocaleString('id-ID')} pcs</td>
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+            </div>
+            ${skippedNote}
+        `;
     }
 
     // Line Balancing List
