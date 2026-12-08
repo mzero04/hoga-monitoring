@@ -391,8 +391,8 @@ function normDate(v) {
     return '';
 }
 
-const TOP_DEFECT_LIMIT = 3;
 // Ambil satu catatan defect terbesar untuk setiap line setelah filter dashboard diterapkan.
+const TOP_DEFECT_LIMIT = 3;
 function topDefectsPerLine(rows) {
     const perLine = new Map();
     let skipped = 0;
@@ -645,8 +645,7 @@ function renderOverviewDashboard() {
 
     // Top Defect: satu catatan dengan jumlah tertinggi per line.
     const defectBarsEl = document.getElementById('overview-defect-bars');
-    const { items: allTopDefects, skipped: skippedDefects } = topDefectsPerLine(rowsDefect);
-    const topDefects = allTopDefects.slice(0, 3); // 3 = jumlah baris maksimal
+    const { items: topDefects, skipped: skippedDefects } = topDefectsPerLine(rowsDefect);
     const skippedNote = skippedDefects
         ? '<p class="text-[11px] text-amber-700">' + skippedDefects + ' baris tidak ditampilkan karena line kosong atau jumlah defect tidak valid.</p>'
         : '';
