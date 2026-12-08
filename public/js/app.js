@@ -653,7 +653,6 @@ function renderOverviewDashboard() {
         defectBarsEl.innerHTML = '<p class="text-xs text-slate-400 py-6 text-center">Tidak ada data Defect yang valid untuk filter ini.</p>' + skippedNote;
     } else {
         defectBarsEl.innerHTML = `
-            <p class="text-[11px] text-slate-500">Satu catatan dengan jumlah tertinggi untuk setiap line.</p>
             <p class="text-[11px] text-slate-400 sm:hidden">Geser tabel ke samping untuk melihat semua kolom.</p>
             <div class="overflow-x-auto">
                 <table class="w-full min-w-[560px] border-collapse text-left text-xs" aria-label="Top defect per line">
