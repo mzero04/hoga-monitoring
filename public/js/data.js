@@ -1,6 +1,9 @@
 // Skema 5 sheet + data contoh awal (dipakai tombol "Muat Data Contoh")
 // Pilihan tetap (dipakai form, tampilan, dan harus sama dengan api/_status.js)
 const ATTACHMENT_STATUSES = ['Waiting Approval', 'In Progress', 'Done'];
+const PROGRESS_STATUSES = ['Done', 'In Progress', 'Pending', 'Not Started', 'N/A']; // Pre-layout / PP Approval / Overline Status
+const CHIEF_SAMPLE_OPTIONS = ['O', 'X'];                                          // Chief Sample Status
+
 // Pabrik & jumlah line per pabrik. Ubah di sini bila ada pabrik baru atau jumlah line berubah.
 // Kode line = huruf pabrik + nomor 2 digit, mis. A01..A32, B01..B32, D01..D08.
 const FACTORIES = [
@@ -12,14 +15,6 @@ function lineCodes(factoryCode) {
         for (let i = 1; i <= f.lines; i++) out.push(f.code + (i < 10 ? '0' + i : i));
     });
     return out;
-}
-// Kolom yang diisi OTOMATIS dengan nama user yang login (tidak bisa diketik di form).
-// Daftar ini HARUS sama dengan USER_COLUMN_NAMES di api/_sheets.js (tidak peka huruf besar/kecil;
-// spasi/_/- dianggap sama; teks dalam kurung diabaikan, mis. "Request By (IE)" = "request by").
-const KOLOM_USER = ['engineering', 'engineer', 'request by', 'requested by', 'requester', 'requestor'];
-function isUserColumn(label) {
-    const n = String(label).toLowerCase().replace(/\([^)]*\)/g, ' ').replace(/[\s_-]+/g, ' ').trim();
-    return KOLOM_USER.includes(n);
 }
 const MODULE_OPTIONS = ['Part', 'Lining', 'Hood', 'Front', 'Backsleeve', 'Join', 'Assembly'];
 
@@ -37,7 +32,7 @@ const MODULE_OPTIONS = ['Part', 'Lining', 'Hood', 'Front', 'Backsleeve', 'Join',
                     { key: 'No', label: 'No', type: 'number', required: true },
                     { key: 'Tanggal', label: 'Tanggal', type: 'date', required: true },
                     { key: 'Line', label: 'Line', type: 'line', required: true },
-                    { key: 'Request By', label: 'Request By', type: 'text', required: false },
+                    { key: 'Request By', label: 'Request By', type: 'user', required: true },
                     { key: 'Jenis Attachment', label: 'Jenis Attachment', type: 'text', required: true },
                     { key: 'Qty', label: 'Qty (Pcs)', type: 'number', required: true },
                     { key: 'Status', label: 'Status', type: 'select', options: ATTACHMENT_STATUSES, required: true }
@@ -145,6 +140,35 @@ const MODULE_OPTIONS = ['Part', 'Lining', 'Hood', 'Front', 'Backsleeve', 'Join',
         const SHEET_COLORS = ['blue', 'violet', 'teal', 'orange', 'pink', 'lime', 'sky', 'fuchsia'];
         const SHEET_ICONS = ['table-2', 'clipboard-list', 'layers', 'bar-chart-3', 'file-text', 'package', 'scissors', 'factory'];
 
+        // ====================================================================================
+        // PENGATURAN KOLOM OTOMATIS  (ubah di sini bila judul kolom di spreadsheet berbeda)
+        // Pencocokan memakai judul kolom, tidak peka huruf besar/kecil. Spasi, "_" dan "-" dianggap sama.
+        // Boleh diikuti keterangan dalam kurung, mis. "Request By (IE / SPV)".
+        //
+        // 1) KOLOM_USER   : diisi otomatis nama user yang login, tidak bisa diketik.
+        //    Tambahkan nama lain bila perlu, mis. 'pic' atau 'dibuat oleh'.
+        // 2) KOLOM_STATUS : dropdown Done / In Progress / Pending / Not Started / N/A
+        // 3) KOLOM_CHIEF  : dropdown O / X
+        // PENTING: daftar KOLOM_USER juga ada di api/_sheets.js (USER_COLUMN_NAMES) -> samakan keduanya.
+        // ====================================================================================
+        const KOLOM_USER = ['engineering', 'engineer', 'request by', 'requested by', 'requester', 'requestor'];
+        const KOLOM_STATUS = ['pre-layout status', 'pp approval status', 'overline status'];
+        const KOLOM_CHIEF = ['chief sample status'];
+
+        const normCol = (s) => String(s).toLowerCase().replace(/\([^)]*\)/g, ' ').replace(/[\s_-]+/g, ' ').trim();
+        const inCols = (list, key) => list.map(normCol).includes(normCol(key));
+        const USER_COL_RE = { test: (k) => inCols(KOLOM_USER, k) };
+        const PROGRESS_COL_RE = { test: (k) => inCols(KOLOM_STATUS, k) };
+        const CHIEF_COL_RE = { test: (k) => inCols(KOLOM_CHIEF, k) };
+
+        function refineField(f) {
+            const k = String(f.key);
+            if (USER_COL_RE.test(k)) return Object.assign({}, f, { type: 'user' });
+            if (PROGRESS_COL_RE.test(k)) return Object.assign({}, f, { type: 'select', options: PROGRESS_STATUSES, defaultValue: 'Not Started', badge: 'progress' });
+            if (CHIEF_COL_RE.test(k)) return Object.assign({}, f, { type: 'select', options: CHIEF_SAMPLE_OPTIONS, defaultValue: 'X', badge: 'chief' });
+            return f;
+        }
+
         // Tebak tipe isian dari nama kolom (judul kolom di spreadsheet)
         function inferField(col) {
             const label = String(col);
@@ -162,13 +186,13 @@ const MODULE_OPTIONS = ['Part', 'Lining', 'Hood', 'Front', 'Backsleeve', 'Join',
             if (legacy) {
                 // Sheet bawaan: pertahankan tampilan & isian khusus; kolom tambahan dari spreadsheet ikut ditambahkan
                 const extra = cols.filter(c => !legacy.columns.includes(c));
-                if (!extra.length) return legacy;
+                if (!extra.length) return Object.assign({}, legacy, { fields: legacy.fields.map(refineField) });
                 return Object.assign({}, legacy, {
                     columns: legacy.columns.concat(extra),
-                    fields: legacy.fields.concat(extra.map(inferField))
+                    fields: legacy.fields.concat(extra.map(inferField)).map(refineField)
                 });
             }
-            const fields = cols.map(inferField);
+            const fields = cols.map(inferField).map(refineField);
             const dateCol = fields.find(f => f.type === 'date');
             return {
                 sheetName: cfg.title,
