@@ -49,7 +49,7 @@ function applySheetConfigs(list) {
     sheetSignature = sig;
     renderSheetNav();
     if (currentTab !== 'overview' && !SHEET_CONFIG[currentTab]) {
-        showToast('Sheet "' + currentTab + '" sudah tidak ada di spreadsheet. Kembali ke Ringkasan.');
+        showToast('Sheet "' + currentTab + '" sudah tidak ada di spreadsheet. Kembali ke Overview.');
         switchTab('overview');
     }
 }
@@ -67,7 +67,7 @@ function renderSheetNav() {
         <button onclick="switchTab('${escapeAttr(key)}')" data-tab="${escapeAttr(key)}"
                 class="tab-btn relative w-full group flex items-center justify-between px-3 py-2.5 text-xs sm:text-[13px] font-medium rounded-xl text-slate-400 hover:text-white hover:bg-slate-800/80 transition">
             <div class="flex items-center gap-3 min-w-0">
-                <i data-lucide="${escapeAttr(c.icon)}" class="w-4 h-4 shrink-0 text-slate-400"></i>
+                <i data-lucide="${escapeAttr(c.icon)}" class="w-4 h-4 shrink-0 ${NAV_COLOR_CLASS[c.color] || 'text-slate-400'}"></i>
                 <span class="sidebar-text truncate">${escapeHtml(label)}</span>
             </div>
             <span id="badge-${escapeAttr(key)}" class="sidebar-badge px-2 py-0.5 text-[10px] font-bold rounded-full bg-slate-800 text-slate-300 border border-slate-700">0</span>
@@ -274,8 +274,8 @@ function switchTab(tabId) {
     const headerTitle = document.getElementById('header-page-title');
     const headerBreadcrumb = document.getElementById('header-breadcrumb');
     if (tabId === 'overview') {
-        headerTitle.textContent = 'Ringkasan';
-        headerBreadcrumb.textContent = 'Ringkasan produksi';
+        headerTitle.textContent = 'Overview Dashboard';
+        headerBreadcrumb.textContent = 'Executive Summary';
     } else {
         headerTitle.textContent = SHEET_CONFIG[tabId].title;
         headerBreadcrumb.textContent = SHEET_CONFIG[tabId].sheetName;
@@ -452,22 +452,112 @@ function renderOverviewDashboard() {
     const totalDefects = rowsDefect.reduce((sum, r) => sum + (Number(r['Jumlah Defect']) || 0), 0);
 
     const kpiContainer = document.getElementById('kpi-cards-container');
-    const kpi = (tab, label, value, unit, hint) => `
-        <div onclick="switchTab('${tab}')" class="cursor-pointer bg-white rounded-lg border border-slate-200 p-4 hover:border-slate-400 transition">
-            <div class="text-xs font-medium text-slate-500">${label}</div>
-            <div class="mt-2 flex items-baseline gap-2">
-                <span class="text-2xl font-bold text-slate-900 tabular-nums">${value}</span>
-                <span class="text-xs text-slate-500">${unit}</span>
+    kpiContainer.innerHTML = `
+        <div onclick="switchTab('3d_attachment')" class="cursor-pointer bg-white rounded-xl border border-slate-200 p-4 shadow-2xs hover:border-purple-400 transition group">
+            <div class="flex items-center justify-between">
+                <span class="text-xs font-semibold text-slate-500">3D Attachment Req</span>
+                <div class="w-8 h-8 rounded-lg bg-purple-50 text-purple-600 flex items-center justify-center group-hover:scale-105 transition">
+                    <i data-lucide="box" class="w-4 h-4"></i>
+                </div>
             </div>
-            <div class="mt-2 text-[11px] text-slate-400">${hint}</div>
-        </div>`;
-    kpiContainer.innerHTML = [
-        kpi('3d_attachment', 'Permintaan 3D Attachment', total3DQty.toLocaleString('id-ID'), `pcs (${rows3D.length} item)`, 'Lihat permintaan 3D'),
-        kpi('attachment_monitoring', 'Evaluasi Attachment', `${approvedAtt}<span class="text-base font-medium text-slate-400">/${rowsAtt.length}</span>`, 'disetujui', 'Pre-layout vs actual'),
-        kpi('balance_hangtag', 'Sisa Balance Hangtag', totalBalance.toLocaleString('id-ID'), `pcs (${activePOs} PO aktif)`, 'Pantau jadwal delivery'),
-        kpi('line_balancing', 'Isu Line Balancing', rowsBalancing.length.toLocaleString('id-ID'), 'action plan', 'Bottleneck & solusi'),
-        kpi('defect_monitoring', 'Total Defect Tercatat', totalDefects.toLocaleString('id-ID'), `pcs (${rowsDefect.length} kasus)`, 'Analisa operator & proses')
-    ].join('');
+            <div class="mt-2 flex items-baseline gap-2">
+                <span class="text-2xl font-extrabold text-slate-900">${total3DQty}</span>
+                <span class="text-xs font-medium text-slate-500">pcs (${rows3D.length} item)</span>
+            </div>
+            <div class="mt-2 flex items-center justify-between">
+                <span class="text-[11px] font-medium text-purple-600 flex items-center gap-1">
+                    <span>Lihat permintaan 3D</span> <i data-lucide="chevron-right" class="w-3 h-3"></i>
+                </span>
+                <button onclick="event.stopPropagation(); quickAdd('3d_attachment')" title="Tambah data" class="w-6 h-6 rounded-md bg-purple-50 hover:bg-purple-100 text-purple-700 flex items-center justify-center transition">
+                    <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                </button>
+            </div>
+        </div>
+
+        <div onclick="switchTab('attachment_monitoring')" class="cursor-pointer bg-white rounded-xl border border-slate-200 p-4 shadow-2xs hover:border-cyan-400 transition group">
+            <div class="flex items-center justify-between">
+                <span class="text-xs font-semibold text-slate-500">Attachment Evaluasi</span>
+                <div class="w-8 h-8 rounded-lg bg-cyan-50 text-cyan-600 flex items-center justify-center group-hover:scale-105 transition">
+                    <i data-lucide="wrench" class="w-4 h-4"></i>
+                </div>
+            </div>
+            <div class="mt-2 flex items-baseline gap-2">
+                <span class="text-2xl font-extrabold text-slate-900">${approvedAtt}<span class="text-base font-semibold text-slate-400">/${rowsAtt.length}</span></span>
+                <span class="text-xs font-semibold text-emerald-600">Approved</span>
+            </div>
+            <div class="mt-2 flex items-center justify-between">
+                <span class="text-[11px] font-medium text-cyan-600 flex items-center gap-1">
+                    <span>Cek Pre-layout vs Actual</span> <i data-lucide="chevron-right" class="w-3 h-3"></i>
+                </span>
+                <button onclick="event.stopPropagation(); quickAdd('attachment_monitoring')" title="Tambah data" class="w-6 h-6 rounded-md bg-cyan-50 hover:bg-cyan-100 text-cyan-700 flex items-center justify-center transition">
+                    <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                </button>
+            </div>
+        </div>
+
+        <div onclick="switchTab('balance_hangtag')" class="cursor-pointer bg-white rounded-xl border border-slate-200 p-4 shadow-2xs hover:border-emerald-400 transition group">
+            <div class="flex items-center justify-between">
+                <span class="text-xs font-semibold text-slate-500">Sisa Balance Hangtag</span>
+                <div class="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center group-hover:scale-105 transition">
+                    <i data-lucide="tag" class="w-4 h-4"></i>
+                </div>
+            </div>
+            <div class="mt-2 flex items-baseline gap-2">
+                <span class="text-2xl font-extrabold text-slate-900">${totalBalance.toLocaleString('id-ID')}</span>
+                <span class="text-xs font-medium text-slate-500">pcs (${activePOs} PO aktif)</span>
+            </div>
+            <div class="mt-2 flex items-center justify-between">
+                <span class="text-[11px] font-medium text-emerald-600 flex items-center gap-1">
+                    <span>Pantau jadwal delivery</span> <i data-lucide="chevron-right" class="w-3 h-3"></i>
+                </span>
+                <button onclick="event.stopPropagation(); quickAdd('balance_hangtag')" title="Tambah data" class="w-6 h-6 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-700 flex items-center justify-center transition">
+                    <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                </button>
+            </div>
+        </div>
+
+        <div onclick="switchTab('line_balancing')" class="cursor-pointer bg-white rounded-xl border border-slate-200 p-4 shadow-2xs hover:border-amber-400 transition group">
+            <div class="flex items-center justify-between">
+                <span class="text-xs font-semibold text-slate-500">Line Balancing Issues</span>
+                <div class="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center group-hover:scale-105 transition">
+                    <i data-lucide="git-merge" class="w-4 h-4"></i>
+                </div>
+            </div>
+            <div class="mt-2 flex items-baseline gap-2">
+                <span class="text-2xl font-extrabold text-slate-900">${rowsBalancing.length}</span>
+                <span class="text-xs font-semibold text-amber-600">Action Plan</span>
+            </div>
+            <div class="mt-2 flex items-center justify-between">
+                <span class="text-[11px] font-medium text-amber-600 flex items-center gap-1">
+                    <span>Lihat bottleneck & solusi</span> <i data-lucide="chevron-right" class="w-3 h-3"></i>
+                </span>
+                <button onclick="event.stopPropagation(); quickAdd('line_balancing')" title="Tambah data" class="w-6 h-6 rounded-md bg-amber-50 hover:bg-amber-100 text-amber-700 flex items-center justify-center transition">
+                    <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                </button>
+            </div>
+        </div>
+
+        <div onclick="switchTab('defect_monitoring')" class="cursor-pointer bg-white rounded-xl border border-slate-200 p-4 shadow-2xs hover:border-rose-400 transition group">
+            <div class="flex items-center justify-between">
+                <span class="text-xs font-semibold text-slate-500">Total Defect Tercatat</span>
+                <div class="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center group-hover:scale-105 transition">
+                    <i data-lucide="alert-triangle" class="w-4 h-4"></i>
+                </div>
+            </div>
+            <div class="mt-2 flex items-baseline gap-2">
+                <span class="text-2xl font-extrabold text-rose-600">${totalDefects}</span>
+                <span class="text-xs font-medium text-slate-500">pcs (${rowsDefect.length} kasus)</span>
+            </div>
+            <div class="mt-2 flex items-center justify-between">
+                <span class="text-[11px] font-medium text-rose-600 flex items-center gap-1">
+                    <span>Analisa operator & proses</span> <i data-lucide="chevron-right" class="w-3 h-3"></i>
+                </span>
+                <button onclick="event.stopPropagation(); quickAdd('defect_monitoring')" title="Tambah data" class="w-6 h-6 rounded-md bg-rose-50 hover:bg-rose-100 text-rose-700 flex items-center justify-center transition">
+                    <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                </button>
+            </div>
+        </div>
+    `;
 
     // Balance Hangtag Progress Bars
     const hangtagBarsEl = document.getElementById('overview-hangtag-bars');
@@ -480,15 +570,15 @@ function renderOverviewDashboard() {
             const balance = Math.max(0, (Number(r['QTY Per Delivery Date']) || 0) - (Number(r['Total Output']) || 0));
             const pct = Math.min(100, Math.round((output / order) * 100));
             const isShortage = String(r['Remarks']).toLowerCase().includes('shortage');
-            const barColor = balance === 0 ? 'bg-emerald-600' : (isShortage ? 'bg-rose-600' : 'bg-slate-700');
+            const barColor = balance === 0 ? 'bg-emerald-500' : (isShortage ? 'bg-rose-500' : 'bg-blue-600');
             const statusBadge = balance === 0
                 ? '<span class="px-2 py-0.5 text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-md">Completed</span>'
                 : (isShortage
                     ? '<span class="px-2 py-0.5 text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200 rounded-md">Shortage</span>'
-                    : '<span class="px-2 py-0.5 text-[10px] font-semibold bg-slate-100 text-slate-600 border border-slate-200 rounded-md">On Track</span>');
+                    : '<span class="px-2 py-0.5 text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 rounded-md">On Track</span>');
 
             return `
-                <div class="py-3 border-b border-slate-100 last:border-0">
+                <div class="p-3 rounded-lg bg-slate-50 border border-slate-200/80">
                     <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
                         <div class="flex items-center gap-2">
                             <span class="px-2 py-0.5 text-[11px] font-bold bg-slate-800 text-white rounded">${escapeHtml(r['Line'])}</span>
@@ -505,7 +595,7 @@ function renderOverviewDashboard() {
                     </div>
                     <div class="flex items-center justify-between mt-1.5 text-[11px] text-slate-500">
                         <span>Output Sewing: <strong class="text-slate-700">${output.toLocaleString('id-ID')}</strong> / ${order.toLocaleString('id-ID')} pcs</span>
-                        <span>Sisa Balance: <strong class="${balance > 0 ? 'text-slate-800' : 'text-emerald-700'}">${balance.toLocaleString('id-ID')} pcs</strong> (CRD/HOD: ${escapeHtml(r['Delivery Date'])})</span>
+                        <span>Sisa Balance: <strong class="${balance > 0 ? 'text-amber-700' : 'text-emerald-700'}">${balance.toLocaleString('id-ID')} pcs</strong> (CRD/HOD: ${escapeHtml(r['Delivery Date'])})</span>
                     </div>
                 </div>
             `;
@@ -517,39 +607,28 @@ function renderOverviewDashboard() {
     if (rowsDefect.length === 0) {
         defectBarsEl.innerHTML = `<p class="text-xs text-slate-400 py-6 text-center">Tidak ada data Defect untuk filter ini.</p>`;
     } else {
-        // Satu baris per line: defect dengan jumlah tertinggi di line tersebut (beserta operator & prosesnya)
-        const normLine = v => String(v || '-').toUpperCase().trim().replace(/\b([A-Z])(\d)\b/g, '$10$2');
-        const topPerLine = new Map();
-        rowsDefect.forEach(d => {
-            const k = normLine(d['Line']);
-            const cur = topPerLine.get(k);
-            if (!cur || (Number(d['Jumlah Defect']) || 0) > (Number(cur['Jumlah Defect']) || 0)) topPerLine.set(k, d);
-        });
-        const topRows = [...topPerLine.entries()]
-            .sort((a, b) => (Number(b[1]['Jumlah Defect']) || 0) - (Number(a[1]['Jumlah Defect']) || 0));
+        const sortedDefects = [...rowsDefect].sort((a, b) => (Number(b['Jumlah Defect']) || 0) - (Number(a['Jumlah Defect']) || 0));
+        const maxDef = Math.max(...sortedDefects.map(d => Number(d['Jumlah Defect']) || 1), 1);
 
-        defectBarsEl.innerHTML = `
-            <table class="w-full text-left text-xs">
-                <thead class="bg-slate-50 text-slate-500 text-[11px] font-semibold uppercase tracking-wider">
-                    <tr>
-                        <th class="px-3 py-2 border-b border-slate-200">Line</th>
-                        <th class="px-3 py-2 border-b border-slate-200">Nama Operator</th>
-                        <th class="px-3 py-2 border-b border-slate-200">Proses</th>
-                        <th class="px-3 py-2 border-b border-slate-200">Defect</th>
-                        <th class="px-3 py-2 border-b border-slate-200 text-right whitespace-nowrap">Jumlah Defect</th>
-                    </tr>
-                </thead>
-                <tbody class="divide-y divide-slate-100">
-                    ${topRows.map(([line, d]) => `
-                    <tr class="hover:bg-slate-50 transition">
-                        <td class="px-3 py-2.5"><span class="px-1.5 py-0.5 text-[10px] font-semibold bg-slate-100 text-slate-700 rounded">${escapeHtml(line)}</span></td>
-                        <td class="px-3 py-2.5 font-semibold text-slate-800">${escapeHtml(d['Nama Operator'] || '-')}</td>
-                        <td class="px-3 py-2.5 text-slate-600">${escapeHtml(d['Proses'] || '-')}</td>
-                        <td class="px-3 py-2.5 text-slate-800">${escapeHtml(d['Defect'] || '-')}</td>
-                        <td class="px-3 py-2.5 text-right font-semibold text-slate-800 tabular-nums">${(Number(d['Jumlah Defect']) || 0).toLocaleString('id-ID')} pcs</td>
-                    </tr>`).join('')}
-                </tbody>
-            </table>`;
+        defectBarsEl.innerHTML = sortedDefects.map(d => {
+            const qty = Number(d['Jumlah Defect']) || 0;
+            const widthPct = Math.round((qty / maxDef) * 100);
+            return `
+                <div class="space-y-1">
+                    <div class="flex items-center justify-between text-xs">
+                        <div class="flex items-center gap-1.5 truncate pr-2">
+                            <span class="px-1.5 py-0.5 text-[10px] font-bold bg-rose-100 text-rose-800 rounded">${escapeHtml(d['Line'])}</span>
+                            <span class="font-semibold text-slate-800 truncate">${escapeHtml(d['Defect'])}</span>
+                            <span class="text-slate-400 text-[11px] truncate">(${escapeHtml(d['Proses'])})</span>
+                        </div>
+                        <span class="font-extrabold text-rose-600 shrink-0">${qty} pcs</span>
+                    </div>
+                    <div class="w-full bg-slate-100 rounded-full h-2">
+                        <div class="bg-gradient-to-r from-rose-500 to-amber-500 h-2 rounded-full" style="width: ${widthPct}%"></div>
+                    </div>
+                </div>
+            `;
+        }).join('');
     }
 
     // Line Balancing List
@@ -617,8 +696,8 @@ function renderSheetTable(sheetKey) {
     const thead = document.getElementById('table-head');
     thead.innerHTML = `
         <tr>
-            ${config.columns.map(col => `<th class="px-3.5 py-2.5 whitespace-nowrap border-b border-slate-200 bg-slate-50">${escapeHtml(col)}</th>`).join('')}
-            <th class="px-3.5 py-2.5 text-right whitespace-nowrap border-b border-slate-200 bg-slate-50">Aksi</th>
+            ${config.columns.map(col => `<th class="px-3.5 py-3 whitespace-nowrap border-b border-slate-700 bg-slate-900">${escapeHtml(col)}</th>`).join('')}
+            <th class="px-3.5 py-3 text-right whitespace-nowrap border-b border-slate-700 bg-slate-900">Aksi</th>
         </tr>
     `;
 
@@ -648,7 +727,7 @@ function renderSheetTable(sheetKey) {
         }).join('');
 
         return `
-            <tr class="hover:bg-slate-50 transition">
+            <tr class="hover:bg-blue-50/40 transition">
                 ${cellsHtml}
                 <td class="px-3.5 py-3 text-right whitespace-nowrap align-middle">
                     <div class="inline-flex items-center gap-1">
@@ -783,7 +862,7 @@ function formatCellContent(sheetKey, col, val, row) {
             } else if (isShortage) {
                 return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200 rounded-full">${num.toLocaleString('id-ID')} (Shortage)</span>`;
             } else {
-                return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200 rounded-full">${num.toLocaleString('id-ID')}</span>`;
+                return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200 rounded-full">${num.toLocaleString('id-ID')}</span>`;
             }
         }
     }
@@ -792,7 +871,7 @@ function formatCellContent(sheetKey, col, val, row) {
         const num = Number(val) || 0;
         const badgeCls = num >= 8
             ? 'bg-rose-100 text-rose-800 border-rose-300'
-            : 'bg-slate-100 text-slate-700 border-slate-200';
+            : 'bg-amber-50 text-amber-800 border-amber-200';
         return `<span class="inline-flex items-center px-2.5 py-0.5 text-xs font-extrabold border rounded-full ${badgeCls}">${num} pcs</span>`;
     }
 
@@ -801,14 +880,14 @@ function formatCellContent(sheetKey, col, val, row) {
     }
 
     if (sheetKey === '3d_attachment' && col === 'Qty') {
-        return `<span class="font-semibold text-slate-800">${escapeHtml(strVal)} pcs</span>`;
+        return `<span class="font-bold text-purple-700 bg-purple-50 px-2.5 py-0.5 rounded-md">${escapeHtml(strVal)} pcs</span>`;
     }
 
     if (col === 'Issue') {
-        return `<span class="text-slate-800 block min-w-[180px]">${escapeHtml(strVal)}</span>`;
+        return `<span class="text-rose-700 font-medium block min-w-[180px]">${escapeHtml(strVal)}</span>`;
     }
     if (col === 'Corrective Action') {
-        return `<span class="text-slate-600 block min-w-[180px]">${escapeHtml(strVal)}</span>`;
+        return `<span class="text-emerald-800 font-medium block min-w-[180px]">${escapeHtml(strVal)}</span>`;
     }
 
     return `<span class="whitespace-nowrap">${escapeHtml(strVal)}</span>`;
