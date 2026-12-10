@@ -56,7 +56,7 @@ function applySheetConfigs(list) {
     sheetSignature = sig;
     renderSheetNav();
     if (currentTab !== 'overview' && !SHEET_CONFIG[currentTab]) {
-        showToast('Sheet "' + currentTab + '" sudah tidak ada di spreadsheet. Kembali ke Overview.');
+        showToast('Sheet "' + currentTab + '" sudah tidak ada di spreadsheet. Kembali ke Ringkasan.');
         switchTab('overview');
     }
 }
@@ -74,7 +74,7 @@ function renderSheetNav() {
         <button onclick="switchTab('${escapeAttr(key)}')" data-tab="${escapeAttr(key)}"
                 class="tab-btn relative w-full group flex items-center justify-between px-3 py-2.5 text-xs sm:text-[13px] font-medium rounded-xl text-slate-400 hover:text-white hover:bg-slate-800/80 transition">
             <div class="flex items-center gap-3 min-w-0">
-                <i data-lucide="${escapeAttr(c.icon)}" class="w-4 h-4 shrink-0 ${NAV_COLOR_CLASS[c.color] || 'text-slate-400'}"></i>
+                <i data-lucide="${escapeAttr(c.icon)}" class="w-4 h-4 shrink-0 text-slate-400"></i>
                 <span class="sidebar-text truncate">${escapeHtml(label)}</span>
             </div>
             <span id="badge-${escapeAttr(key)}" class="sidebar-badge px-2 py-0.5 text-[10px] font-bold rounded-full bg-slate-800 text-slate-300 border border-slate-700">0</span>
@@ -209,6 +209,8 @@ async function loadAppData(silent, quiet) {
         sheetSyncEnabled = !!json.sheetSync;
         updateConnectionBadge(true);
         touchLastUpdated();
+        const lu = document.getElementById('last-updated');
+        if (lu) lu.textContent = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }).replace('.', ':');
         renderAll();
         if (quiet) return;
         const total = Object.values(appData).reduce((s, a) => s + a.length, 0);
@@ -293,8 +295,8 @@ function switchTab(tabId) {
     const headerTitle = document.getElementById('header-page-title');
     const headerBreadcrumb = document.getElementById('header-breadcrumb');
     if (tabId === 'overview') {
-        headerTitle.textContent = 'Overview Dashboard';
-        headerBreadcrumb.textContent = 'Executive Summary';
+        headerTitle.textContent = 'Ringkasan';
+        headerBreadcrumb.textContent = 'Ringkasan produksi';
     } else {
         headerTitle.textContent = SHEET_CONFIG[tabId].title;
         headerBreadcrumb.textContent = SHEET_CONFIG[tabId].sheetName;
@@ -344,7 +346,42 @@ function handleFilterChange() {
         clearBtn.classList.add('hidden');
     }
 
+    renderActiveFilters();
     renderAll();
+}
+
+
+/* ---------------- Chip filter aktif (di bawah baris filter) ---------------- */
+function renderActiveFilters() {
+    const box = document.getElementById('active-filters');
+    if (!box) return;
+    const chips = [];
+    if (selectedFactory !== 'ALL') chips.push(['factory', 'Factory ' + selectedFactory]);
+    if (selectedLine !== 'ALL') chips.push(['line', 'Line ' + selectedLine]);
+    if (dateFrom || dateTo) chips.push(['date', 'Tanggal: ' + (dateFrom || '...') + ' s/d ' + (dateTo || '...')]);
+    if (searchQuery) chips.push(['search', 'Cari: ' + searchQuery]);
+    if (!chips.length) { box.classList.add('hidden'); box.classList.remove('flex'); box.innerHTML = ''; return; }
+    box.classList.remove('hidden'); box.classList.add('flex');
+    box.innerHTML = '<span class="text-[11px] text-slate-500 mr-1">Filter aktif:</span>' +
+        chips.map(([k, label]) => `<button onclick="removeFilter('${k}')" title="Hapus filter ini"
+            class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 rounded-full transition">${escapeHtml(label)} <span aria-hidden="true" class="text-slate-400">&times;</span></button>`).join('') +
+        '<button onclick="removeFilter(\'all\')" class="ml-1 text-[11px] font-semibold text-slate-500 hover:text-slate-900 underline-offset-2 hover:underline">Hapus semua</button>';
+}
+
+function removeFilter(kind) {
+    if (kind === 'factory' || kind === 'all') {
+        document.getElementById('factory-filter').value = 'ALL';
+        populateLineDropdown(); // daftar line kembali ke semua pabrik, pilihan line ikut direset
+    }
+    if (kind === 'line' || kind === 'all') document.getElementById('line-filter').value = 'ALL';
+    if (kind === 'date' || kind === 'all') {
+        document.getElementById('date-from').value = '';
+        document.getElementById('date-to').value = '';
+        const preset = document.getElementById('date-preset');
+        if (preset) preset.value = 'all';
+    }
+    if (kind === 'search' || kind === 'all') document.getElementById('search-input').value = '';
+    handleFilterChange();
 }
 
 /* ---------------- Filter tanggal global ---------------- */
@@ -580,112 +617,22 @@ function renderOverviewDashboard() {
     const totalDefects = rowsDefect.reduce((sum, r) => sum + (Number(r['Jumlah Defect']) || 0), 0);
 
     const kpiContainer = document.getElementById('kpi-cards-container');
-    kpiContainer.innerHTML = `
-        <div onclick="switchTab('3d_attachment')" class="cursor-pointer bg-white rounded-xl border border-slate-200 p-4 shadow-2xs hover:border-purple-400 transition group">
-            <div class="flex items-center justify-between">
-                <span class="text-xs font-semibold text-slate-500">3D Attachment Req</span>
-                <div class="w-8 h-8 rounded-lg bg-purple-50 text-purple-600 flex items-center justify-center group-hover:scale-105 transition">
-                    <i data-lucide="box" class="w-4 h-4"></i>
-                </div>
-            </div>
+    const kpi = (tab, label, value, unit, hint) => `
+        <div onclick="switchTab('${tab}')" class="cursor-pointer bg-white rounded-lg border border-slate-200 p-4 hover:border-slate-400 transition">
+            <div class="text-xs font-medium text-slate-500">${label}</div>
             <div class="mt-2 flex items-baseline gap-2">
-                <span class="text-2xl font-extrabold text-slate-900">${total3DQty}</span>
-                <span class="text-xs font-medium text-slate-500">pcs (${rows3D.length} item)</span>
+                <span class="text-2xl font-bold text-slate-900 tabular-nums">${value}</span>
+                <span class="text-xs text-slate-500">${unit}</span>
             </div>
-            <div class="mt-2 flex items-center justify-between">
-                <span class="text-[11px] font-medium text-purple-600 flex items-center gap-1">
-                    <span>Lihat permintaan 3D</span> <i data-lucide="chevron-right" class="w-3 h-3"></i>
-                </span>
-                <button onclick="event.stopPropagation(); quickAdd('3d_attachment')" title="Tambah data" class="w-6 h-6 rounded-md bg-purple-50 hover:bg-purple-100 text-purple-700 flex items-center justify-center transition">
-                    <i data-lucide="plus" class="w-3.5 h-3.5"></i>
-                </button>
-            </div>
-        </div>
-
-        <div onclick="switchTab('attachment_monitoring')" class="cursor-pointer bg-white rounded-xl border border-slate-200 p-4 shadow-2xs hover:border-cyan-400 transition group">
-            <div class="flex items-center justify-between">
-                <span class="text-xs font-semibold text-slate-500">Attachment Evaluasi</span>
-                <div class="w-8 h-8 rounded-lg bg-cyan-50 text-cyan-600 flex items-center justify-center group-hover:scale-105 transition">
-                    <i data-lucide="wrench" class="w-4 h-4"></i>
-                </div>
-            </div>
-            <div class="mt-2 flex items-baseline gap-2">
-                <span class="text-2xl font-extrabold text-slate-900">${approvedAtt}<span class="text-base font-semibold text-slate-400">/${rowsAtt.length}</span></span>
-                <span class="text-xs font-semibold text-emerald-600">Approved</span>
-            </div>
-            <div class="mt-2 flex items-center justify-between">
-                <span class="text-[11px] font-medium text-cyan-600 flex items-center gap-1">
-                    <span>Cek Pre-layout vs Actual</span> <i data-lucide="chevron-right" class="w-3 h-3"></i>
-                </span>
-                <button onclick="event.stopPropagation(); quickAdd('attachment_monitoring')" title="Tambah data" class="w-6 h-6 rounded-md bg-cyan-50 hover:bg-cyan-100 text-cyan-700 flex items-center justify-center transition">
-                    <i data-lucide="plus" class="w-3.5 h-3.5"></i>
-                </button>
-            </div>
-        </div>
-
-        <div onclick="switchTab('balance_hangtag')" class="cursor-pointer bg-white rounded-xl border border-slate-200 p-4 shadow-2xs hover:border-emerald-400 transition group">
-            <div class="flex items-center justify-between">
-                <span class="text-xs font-semibold text-slate-500">Sisa Balance Hangtag</span>
-                <div class="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center group-hover:scale-105 transition">
-                    <i data-lucide="tag" class="w-4 h-4"></i>
-                </div>
-            </div>
-            <div class="mt-2 flex items-baseline gap-2">
-                <span class="text-2xl font-extrabold text-slate-900">${totalBalance.toLocaleString('id-ID')}</span>
-                <span class="text-xs font-medium text-slate-500">pcs (${activePOs} PO aktif)</span>
-            </div>
-            <div class="mt-2 flex items-center justify-between">
-                <span class="text-[11px] font-medium text-emerald-600 flex items-center gap-1">
-                    <span>Pantau jadwal delivery</span> <i data-lucide="chevron-right" class="w-3 h-3"></i>
-                </span>
-                <button onclick="event.stopPropagation(); quickAdd('balance_hangtag')" title="Tambah data" class="w-6 h-6 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-700 flex items-center justify-center transition">
-                    <i data-lucide="plus" class="w-3.5 h-3.5"></i>
-                </button>
-            </div>
-        </div>
-
-        <div onclick="switchTab('line_balancing')" class="cursor-pointer bg-white rounded-xl border border-slate-200 p-4 shadow-2xs hover:border-amber-400 transition group">
-            <div class="flex items-center justify-between">
-                <span class="text-xs font-semibold text-slate-500">Line Balancing Issues</span>
-                <div class="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center group-hover:scale-105 transition">
-                    <i data-lucide="git-merge" class="w-4 h-4"></i>
-                </div>
-            </div>
-            <div class="mt-2 flex items-baseline gap-2">
-                <span class="text-2xl font-extrabold text-slate-900">${rowsBalancing.length}</span>
-                <span class="text-xs font-semibold text-amber-600">Action Plan</span>
-            </div>
-            <div class="mt-2 flex items-center justify-between">
-                <span class="text-[11px] font-medium text-amber-600 flex items-center gap-1">
-                    <span>Lihat bottleneck & solusi</span> <i data-lucide="chevron-right" class="w-3 h-3"></i>
-                </span>
-                <button onclick="event.stopPropagation(); quickAdd('line_balancing')" title="Tambah data" class="w-6 h-6 rounded-md bg-amber-50 hover:bg-amber-100 text-amber-700 flex items-center justify-center transition">
-                    <i data-lucide="plus" class="w-3.5 h-3.5"></i>
-                </button>
-            </div>
-        </div>
-
-        <div onclick="switchTab('defect_monitoring')" class="cursor-pointer bg-white rounded-xl border border-slate-200 p-4 shadow-2xs hover:border-rose-400 transition group">
-            <div class="flex items-center justify-between">
-                <span class="text-xs font-semibold text-slate-500">Total Defect Tercatat</span>
-                <div class="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center group-hover:scale-105 transition">
-                    <i data-lucide="alert-triangle" class="w-4 h-4"></i>
-                </div>
-            </div>
-            <div class="mt-2 flex items-baseline gap-2">
-                <span class="text-2xl font-extrabold text-rose-600">${totalDefects}</span>
-                <span class="text-xs font-medium text-slate-500">pcs (${rowsDefect.length} kasus)</span>
-            </div>
-            <div class="mt-2 flex items-center justify-between">
-                <span class="text-[11px] font-medium text-rose-600 flex items-center gap-1">
-                    <span>Analisa operator & proses</span> <i data-lucide="chevron-right" class="w-3 h-3"></i>
-                </span>
-                <button onclick="event.stopPropagation(); quickAdd('defect_monitoring')" title="Tambah data" class="w-6 h-6 rounded-md bg-rose-50 hover:bg-rose-100 text-rose-700 flex items-center justify-center transition">
-                    <i data-lucide="plus" class="w-3.5 h-3.5"></i>
-                </button>
-            </div>
-        </div>
-    `;
+            <div class="mt-2 text-[11px] text-slate-400">${hint}</div>
+        </div>`;
+    kpiContainer.innerHTML = [
+        kpi('3d_attachment', 'Permintaan 3D Attachment', total3DQty.toLocaleString('id-ID'), `pcs (${rows3D.length} item)`, 'Lihat permintaan 3D'),
+        kpi('attachment_monitoring', 'Evaluasi Attachment', `${approvedAtt}<span class="text-base font-medium text-slate-400">/${rowsAtt.length}</span>`, 'disetujui', 'Pre-layout vs actual'),
+        kpi('balance_hangtag', 'Sisa Balance Hangtag', totalBalance.toLocaleString('id-ID'), `pcs (${activePOs} PO aktif)`, 'Pantau jadwal delivery'),
+        kpi('line_balancing', 'Isu Line Balancing', rowsBalancing.length.toLocaleString('id-ID'), 'action plan', 'Bottleneck & solusi'),
+        kpi('defect_monitoring', 'Total Defect Tercatat', totalDefects.toLocaleString('id-ID'), `pcs (${rowsDefect.length} kasus)`, 'Analisa operator & proses')
+    ].join('');
 
     // Balance Hangtag Progress Bars
     const hangtagBarsEl = document.getElementById('overview-hangtag-bars');
@@ -698,18 +645,18 @@ function renderOverviewDashboard() {
             const balance = Math.max(0, (Number(r['QTY Per Delivery Date']) || 0) - (Number(r['Total Output']) || 0));
             const pct = Math.min(100, Math.round((output / order) * 100));
             const isShortage = String(r['Remarks']).toLowerCase().includes('shortage');
-            const barColor = balance === 0 ? 'bg-emerald-500' : (isShortage ? 'bg-rose-500' : 'bg-blue-600');
+            const barColor = balance === 0 ? 'bg-emerald-600' : (isShortage ? 'bg-rose-600' : 'bg-slate-700');
             const statusBadge = balance === 0
                 ? '<span class="px-2 py-0.5 text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-md">Completed</span>'
                 : (isShortage
                     ? '<span class="px-2 py-0.5 text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200 rounded-md">Shortage</span>'
-                    : '<span class="px-2 py-0.5 text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 rounded-md">On Track</span>');
+                    : '<span class="px-2 py-0.5 text-[10px] font-semibold bg-slate-100 text-slate-600 border border-slate-200 rounded-md">On Track</span>');
 
             return `
-                <div class="p-3 rounded-lg bg-slate-50 border border-slate-200/80">
+                <div class="py-3 border-b border-slate-100 last:border-0">
                     <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
                         <div class="flex items-center gap-2">
-                            <span class="px-2 py-0.5 text-[11px] font-bold bg-slate-800 text-white rounded">${escapeHtml(r['Line'])}</span>
+                            <span class="px-2 py-0.5 text-[11px] font-semibold bg-slate-100 text-slate-700 rounded">${escapeHtml(r['Line'])}</span>
                             <span class="text-xs font-bold text-slate-800">${escapeHtml(r['Buyer'])}</span>
                             <span class="text-xs text-slate-500">&bull; ${escapeHtml(r['Style'])} (${escapeHtml(r['PO#'])})</span>
                         </div>
@@ -723,7 +670,7 @@ function renderOverviewDashboard() {
                     </div>
                     <div class="flex items-center justify-between mt-1.5 text-[11px] text-slate-500">
                         <span>Output Sewing: <strong class="text-slate-700">${output.toLocaleString('id-ID')}</strong> / ${order.toLocaleString('id-ID')} pcs</span>
-                        <span>Sisa Balance: <strong class="${balance > 0 ? 'text-amber-700' : 'text-emerald-700'}">${balance.toLocaleString('id-ID')} pcs</strong> (CRD/HOD: ${escapeHtml(r['Delivery Date'])})</span>
+                        <span>Sisa Balance: <strong class="${balance > 0 ? 'text-slate-800' : 'text-emerald-700'}">${balance.toLocaleString('id-ID')} pcs</strong> (CRD/HOD: ${escapeHtml(r['Delivery Date'])})</span>
                     </div>
                 </div>
             `;
@@ -756,11 +703,11 @@ function renderOverviewDashboard() {
                             <tr class="border-b border-slate-100 last:border-0 align-top">
                                 <td class="py-2.5 pr-3 font-semibold text-slate-800">
                                     ${escapeHtml(String(row['Nama Operator'] ?? '').trim() || '-')}
-                                    <span class="block mt-1 text-[10px] font-bold text-rose-700">Line ${escapeHtml(line)}</span>
+                                    <span class="block mt-1 text-[10px] font-semibold text-slate-500">Line ${escapeHtml(line)}</span>
                                 </td>
                                 <td class="py-2.5 pr-3 text-slate-600">${escapeHtml(String(row['Proses'] ?? '').trim() || '-')}</td>
                                 <td class="py-2.5 pr-3 text-slate-700">${escapeHtml(String(row['Defect'] ?? '').trim() || '-')}</td>
-                                <td class="py-2.5 text-right font-extrabold text-rose-600 whitespace-nowrap">${qty.toLocaleString('id-ID')} pcs</td>
+                                <td class="py-2.5 text-right font-semibold text-slate-800 tabular-nums whitespace-nowrap">${qty.toLocaleString('id-ID')} pcs</td>
                             </tr>
                         `).join('')}
                     </tbody>
@@ -778,14 +725,14 @@ function renderOverviewDashboard() {
             <div class="p-4 hover:bg-slate-50 transition">
                 <div class="flex items-center justify-between gap-2 mb-1">
                     <div class="flex items-center gap-2">
-                        <span class="px-2 py-0.5 text-[11px] font-bold bg-amber-100 text-amber-800 rounded">${escapeHtml(r['Line'])}</span>
+                        <span class="px-2 py-0.5 text-[11px] font-semibold bg-slate-100 text-slate-700 rounded">${escapeHtml(r['Line'])}</span>
                         <span class="text-xs font-bold text-slate-800">${escapeHtml(r['Process'])}</span>
                         <span class="text-[11px] text-slate-500">&bull; ${escapeHtml(r['Nama'])}</span>
                     </div>
                     <span class="text-[11px] font-bold px-2 py-0.5 bg-slate-100 text-slate-700 rounded">Out: ${escapeHtml(r['Output Module'])}/jam</span>
                 </div>
-                <p class="text-xs text-rose-600 font-medium mt-1">Issue: ${escapeHtml(r['Issue'])}</p>
-                <p class="text-xs text-emerald-700 mt-0.5">Action: ${escapeHtml(r['Corrective Action'])}</p>
+                <p class="text-xs text-slate-800 mt-1">Issue: ${escapeHtml(r['Issue'])}</p>
+                <p class="text-xs text-slate-500 mt-0.5">Action: ${escapeHtml(r['Corrective Action'])}</p>
             </div>
         `).join('');
 
@@ -797,7 +744,7 @@ function renderOverviewDashboard() {
             const isOk = String(r['Opini Technisi']).toLowerCase().includes('ok');
             const badgeCls = isOk
                 ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                : 'bg-amber-50 text-amber-700 border-amber-200';
+                : 'bg-slate-100 text-slate-700 border-slate-200';
             return `
                 <div class="p-4 hover:bg-slate-50 transition">
                     <div class="flex items-center justify-between gap-2 mb-1">
@@ -838,14 +785,14 @@ function renderSheetTable(sheetKey) {
         <tr>
             ${config.columns.map(col => {
                 const isDate = dateFieldsOf(sheetKey).some(f => f.key === col);
-                if (!isDate) return `<th class="px-3.5 py-3 whitespace-nowrap border-b border-slate-700 bg-slate-900">${escapeHtml(col)}</th>`;
+                if (!isDate) return `<th class="px-3.5 py-2.5 whitespace-nowrap border-b border-slate-200 bg-slate-50">${escapeHtml(col)}</th>`;
                 const s = effectiveSort(sheetKey);
                 const arrow = s && s.field === col ? (s.dir === 'asc' ? '▲' : '▼') : '↕';
-                return `<th class="px-3.5 py-3 whitespace-nowrap border-b border-slate-700 bg-slate-900">
+                return `<th class="px-3.5 py-2.5 whitespace-nowrap border-b border-slate-200 bg-slate-50">
                     <button type="button" onclick="toggleDateSort('${escapeAttr(col)}')" title="Klik untuk urutkan berdasarkan ${escapeAttr(col)}"
-                            class="inline-flex items-center gap-1 hover:text-sky-300 transition ${s && s.field === col ? 'text-sky-300' : ''}">${escapeHtml(col)} <span class="text-[10px] opacity-80">${arrow}</span></button></th>`;
+                            class="inline-flex items-center gap-1 hover:text-slate-900 transition ${s && s.field === col ? 'text-blue-600' : ''}">${escapeHtml(col)} <span class="text-[10px] opacity-80">${arrow}</span></button></th>`;
             }).join('')}
-            <th class="px-3.5 py-3 text-right whitespace-nowrap border-b border-slate-700 bg-slate-900">Aksi</th>
+            <th class="px-3.5 py-2.5 text-right whitespace-nowrap border-b border-slate-200 bg-slate-50">Aksi</th>
         </tr>
     `;
 
@@ -875,7 +822,7 @@ function renderSheetTable(sheetKey) {
         }).join('');
 
         return `
-            <tr class="hover:bg-blue-50/40 transition">
+            <tr class="hover:bg-slate-50 transition">
                 ${cellsHtml}
                 <td class="px-3.5 py-3 text-right whitespace-nowrap align-middle">
                     <div class="inline-flex items-center gap-1">
@@ -952,7 +899,7 @@ function renderSheetQuickStats(sheetKey, rows) {
         const sumQty = rows.reduce((s, r) => s + (Number(r['Qty']) || 0), 0);
         const cnt = s => rows.filter(r => statusOf(r) === s).length;
         container.innerHTML = `
-            <span class="px-3 py-1 text-xs font-bold bg-purple-50 text-purple-700 border border-purple-200 rounded-lg">Total Qty Request: ${sumQty} pcs</span>
+            <span class="px-3 py-1 text-xs font-semibold bg-slate-100 text-slate-700 border border-slate-200 rounded-lg">Total Qty Request: ${sumQty} pcs</span>
             <span class="px-3 py-1 text-xs font-bold ${STATUS_STYLE['Waiting Approval'].chip} rounded-lg">Waiting Approval: ${cnt('Waiting Approval')}</span>
             <span class="px-3 py-1 text-xs font-bold ${STATUS_STYLE['In Progress'].chip} rounded-lg">In Progress: ${cnt('In Progress')}</span>
             <span class="px-3 py-1 text-xs font-bold ${STATUS_STYLE['Done'].chip} rounded-lg">Done: ${cnt('Done')}</span>`;
@@ -1014,7 +961,7 @@ function formatCellContent(sheetKey, col, val, row) {
             } else if (isShortage) {
                 return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200 rounded-full">${num.toLocaleString('id-ID')} (Shortage)</span>`;
             } else {
-                return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200 rounded-full">${num.toLocaleString('id-ID')}</span>`;
+                return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200 rounded-full">${num.toLocaleString('id-ID')}</span>`;
             }
         }
     }
@@ -1023,7 +970,7 @@ function formatCellContent(sheetKey, col, val, row) {
         const num = Number(val) || 0;
         const badgeCls = num >= 8
             ? 'bg-rose-100 text-rose-800 border-rose-300'
-            : 'bg-amber-50 text-amber-800 border-amber-200';
+            : 'bg-slate-100 text-slate-700 border-slate-200';
         return `<span class="inline-flex items-center px-2.5 py-0.5 text-xs font-extrabold border rounded-full ${badgeCls}">${num} pcs</span>`;
     }
 
@@ -1032,14 +979,14 @@ function formatCellContent(sheetKey, col, val, row) {
     }
 
     if (sheetKey === '3d_attachment' && col === 'Qty') {
-        return `<span class="font-bold text-purple-700 bg-purple-50 px-2.5 py-0.5 rounded-md">${escapeHtml(strVal)} pcs</span>`;
+        return `<span class="font-semibold text-slate-800">${escapeHtml(strVal)} pcs</span>`;
     }
 
     if (col === 'Issue') {
-        return `<span class="text-rose-700 font-medium block min-w-[180px]">${escapeHtml(strVal)}</span>`;
+        return `<span class="text-slate-800 block min-w-[180px]">${escapeHtml(strVal)}</span>`;
     }
     if (col === 'Corrective Action') {
-        return `<span class="text-emerald-800 font-medium block min-w-[180px]">${escapeHtml(strVal)}</span>`;
+        return `<span class="text-slate-600 block min-w-[180px]">${escapeHtml(strVal)}</span>`;
     }
 
     return `<span class="whitespace-nowrap">${escapeHtml(strVal)}</span>`;
