@@ -1,4 +1,3 @@
-const { createClient } = require('@supabase/supabase-js');
 
 const SHEET_KEYS = [
   '3d_attachment',
@@ -11,6 +10,12 @@ const SHEET_KEYS = [
 let client = null;
 function getClient() {
   if (client) return client;
+  // Mode lokal (Opsi A, lihat folder local/): pakai PostgreSQL biasa. Di Vercel LOCAL_DB tidak diset.
+  if (process.env.LOCAL_DB === '1') {
+    client = require('../local/db').createClient(process.env.DATABASE_URL);
+    return client;
+  }
+  const { createClient } = require('@supabase/supabase-js');
   const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) {
